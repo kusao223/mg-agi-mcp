@@ -1,1 +1,1 @@
-{"name":"@rigare-japan/aimcp","version":"10.1.0","description":"AIMCP public signed MCP bridge (PoC)","bin":{"aimcp":"bin/aimcp.cjs"},"files":["bin/","client/","README.md"],"engines":{"node":">=20"},"os":["darwin","linux"],"license":"UNLICENSED"}
+{"name":"@rigare-japan/aimcp","version":"10.1.1","description":"AIMCP public signed MCP bridge (Windows / macOS / Linux)","bin":{"aimcp":"bin/aimcp.cjs"},"files":["bin/","client/","README.md"],"engines":{"node":">=20"},"os":["darwin","linux","win32"],"license":"UNLICENSED"}

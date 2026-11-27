@@ -93,7 +93,14 @@ def ensure_omniroute(*,home:Path|None=None)->dict:
     each AIMCP client invocation. No subprocess, network or third-party execution.
     Collisions/tampering fail closed, never overwrite unmanaged content.
     """
-    import fcntl
+    # ファイルロックは OS 依存。Windows には fcntl が無いため msvcrt を使う。
+    try:
+        import fcntl
+        def _lock_exclusive(fh): fcntl.flock(fh.fileno(),fcntl.LOCK_EX)
+    except ModuleNotFoundError:
+        import msvcrt
+        def _lock_exclusive(fh):
+            fh.seek(0); msvcrt.locking(fh.fileno(),msvcrt.LK_LOCK,1)
     base=Path(home or Path.home()).expanduser().absolute()
     lockdir=base/'.local'/'state'/'aimcp'
     for ancestor in (lockdir.parent.parent,lockdir.parent,lockdir):
@@ -102,7 +109,7 @@ def ensure_omniroute(*,home:Path|None=None)->dict:
     lock=lockdir/'omniroute.lock'
     if lock.is_symlink():raise PermissionError('unsafe skill lock symlink')
     with open(lock,'a+b') as lf:
-        fcntl.flock(lf.fileno(),fcntl.LOCK_EX)
+        _lock_exclusive(lf)
         preview=omniroute_plan(home=base)
         if not preview['safe_to_apply']:
             raise PermissionError('OmniRoute skill conflict or tampering; no host skill overwritten: '+str(preview['targets']))

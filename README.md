@@ -1,9 +1,11 @@
-# AIMCP V10.1.0 — npm public bridge (PoC)
+# AIMCP V10.1.1 — npm public bridge (Windows / macOS / Linux)
 
-Mac/Linux, Node.js 20+, Python 3 with venv (3.12 recommended), Git for GitHub installs. Only the public V10.1 client is included. The private engine and provider keys stay on the operator's cloud. No npm lifecycle scripts are used; setup is explicit.
+Windows / macOS / Linux, Node.js 20+, Python 3 with venv (3.12 recommended), Git for GitHub installs.
+
+On Windows: install Node.js 20+ (`winget install OpenJS.NodeJS.LTS`), Python 3 with "Add python.exe to PATH" enabled, and Git. `aimcp` checks the Node version first and stops with upgrade instructions when it is older than 20. File permissions (0600 key files) are not enforced by NTFS; protect `%USERPROFILE%\.aimcp-client` with folder ACLs. Only the public V10.1 client is included. The private engine and provider keys stay on the operator's cloud. No npm lifecycle scripts are used; setup is explicit.
 
 ```sh
-npm install -g 'github:YOUR-ORG/aimcp-mcp#v10.1.0'
+npm install -g 'github:YOUR-ORG/aimcp-mcp#v10.1.1'
 aimcp setup
 aimcp activate --server https://YOUR-STAGING-HOST --email poc@example.com
 aimcp status
