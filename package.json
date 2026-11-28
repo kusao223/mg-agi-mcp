@@ -1,10 +1,11 @@
 {
   "name": "@mgf/mg-agi",
-  "version": "10.2.0",
+  "version": "10.3.0",
   "description": "MG AGI public signed MCP bridge (Windows / macOS / Linux)",
   "bin": {
     "mgagi": "bin/mgagi.cjs",
-    "mgagi-upgrade": "bin/mgagi-upgrade.cjs"
+    "mgagi-upgrade": "bin/mgagi-upgrade.cjs",
+    "mgagi-statusline": "bin/statusline.cjs"
   },
   "files": [
     "bin/",

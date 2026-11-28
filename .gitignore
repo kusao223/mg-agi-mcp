@@ -3,3 +3,6 @@
 node_modules/
 __pycache__/
 *.pyc
+.ai/
+.ccidb/
+.claude/

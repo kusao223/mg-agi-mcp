@@ -1,4 +1,4 @@
-# MG AGI V10.2.0 — npm public bridge (Windows / macOS / Linux)
+# MG AGI V10.3.0 — npm public bridge (Windows / macOS / Linux)
 
 Windows / macOS / Linux, Node.js 20+, Python 3 with venv (3.12 recommended), Git for GitHub installs.
 
@@ -7,7 +7,7 @@ On Windows: install Node.js 20+ (`winget install OpenJS.NodeJS.LTS`), Python 3 w
 macOS / Linux (bash, zsh):
 
 ```sh
-npm install -g 'github:YOUR-ORG/mg-agi-mcp#v10.2.0'
+npm install -g 'github:YOUR-ORG/mg-agi-mcp#v10.3.0'
 mgagi setup
 mgagi activate --server 'https://YOUR-STAGING-HOST' --email 'poc@example.com'
 mgagi status
@@ -20,7 +20,7 @@ Windows (PowerShell or Command Prompt) — **the quoting is different**. `cmd.ex
 treat `'` as a quote character and `$(...)` is POSIX shell syntax, so use `"` and `cmd /c`:
 
 ```bat
-npm install -g "github:YOUR-ORG/mg-agi-mcp#v10.2.0"
+npm install -g "github:YOUR-ORG/mg-agi-mcp#v10.3.0"
 mgagi setup
 mgagi activate --server "https://YOUR-STAGING-HOST" --email "poc@example.com"
 mgagi status
@@ -60,6 +60,29 @@ It reads the published tags of `kusao223/mg-agi-mcp`, compares them with the ins
 version, and stops when there is nothing to do. The device registration and the key folder
 are untouched, so no re-activation is needed after an upgrade.
 
+## Status line (optional)
+
+`mgagi-statusline` renders the MG AGI version and the device state in the Claude Code
+status line. Add it to `~/.claude/settings.json` (`%USERPROFILE%\.claude\settings.json`
+on Windows):
+
+```json
+{
+  "statusLine": { "type": "command", "command": "mgagi-statusline", "refreshInterval": 10 }
+}
+```
+
+```
+work │ Opus 5
+🔧 MG AGI v10.3.0 ●mcp.your-host.example      registered, with the gateway host
+🔧 MG AGI v10.3.0 ○未登録                      not activated yet
+```
+
+It reads only local files — no network call, so it does not poll the gateway. If CCAGI SDK
+is installed, its status line is used as the base and the MG AGI part is appended to the
+line that mentions MCP instead of replacing it. If the command cannot be resolved on
+Windows, use `cmd /c mgagi-statusline`.
+
 ## Renamed from AIMCP (v10.2.0)
 
 The product is **MG AGI**. The former `aimcp` naming is gone:
@@ -77,7 +100,7 @@ Coming from v10.1.x:
 
 ```bat
 npm uninstall -g @rigare-japan/aimcp
-npm install -g "github:kusao223/mg-agi-mcp#v10.2.0"
+npm install -g "github:kusao223/mg-agi-mcp#v10.3.0"
 mgagi setup
 mgagi status
 claude mcp remove aimcp
