@@ -71,7 +71,13 @@ function findPython() {
 }
 
 if (!args.length || args[0] === '--help') {
-  console.log('AIMCP ' + version + '\n  aimcp setup   # Python 3.12 recommended; install dependencies in private venv\n  aimcp activate --server https://YOUR-HOST --email YOU@example.com [--token PORTAL-KEY]\n  aimcp status | tools | mcp | verify | compare | subscription\n  Supported: Windows / macOS / Linux, Node >= ' + NODE_MIN);
+  console.log('AIMCP ' + version
+    + '\n  aimcp setup   # Python 3.12 recommended; install dependencies in private venv'
+    + '\n  aimcp activate --server https://YOUR-HOST --email YOU@example.com [--token PORTAL-KEY]'
+    + '\n                [--key-type ed25519|secure-enclave(macOS)|windows-tpm(Windows)]'
+    + '\n  aimcp harden  # re-apply owner-only permissions on the local key folder'
+    + '\n  aimcp status | tools | mcp | verify | compare | subscription'
+    + '\n  Supported: Windows / macOS / Linux, Node >= ' + NODE_MIN);
 } else if (args[0] === '--version') {
   console.log(version);
 } else if (args[0] === 'setup') {

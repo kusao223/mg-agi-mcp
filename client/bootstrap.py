@@ -17,6 +17,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 NAME='aimcp'
+# ランチャーの形式は OS 依存。Windows は #!/bin/sh を実行できない。
+IS_WINDOWS = os.name=='nt'
 
 # Public, AIMCP-authored integration instructions: NOT the third-party OmniRoute
 # application. This tiny local skill is safe to distribute to every project.
@@ -228,13 +230,23 @@ def plan(project:Path,server:str,bridge:bytes,interpreter:str|None=None):
     tomllib.loads(codex)
     config={'schema_version':1,'server':server,'purpose':'client-only: remote MCP call required','secrets_in_project':False}
     cfg=(json.dumps(config,ensure_ascii=False,indent=2)+'\n').encode('utf-8')
-    mg_cmd=(b'#!/bin/sh\n# AIMCP remote gateway: only invokes the thin MCP client.\n'
-            +('exec '+json.dumps(py)+' '+json.dumps(bridge_path)+' "$@"\n').encode('utf-8'))
-    files={hidden/'bridge.py':bridge,hidden/'mg':mg_cmd,hidden/'config.json':cfg,
+    if IS_WINDOWS:
+        # cmd.exe には引数のクォート手段が 1 つしか無い。" % 改行 を含む経路は拒否する。
+        for raw in (py,bridge_path):
+            if any(c in raw for c in '"%\r\n'):raise ValueError(f'path unusable inside a Windows command wrapper: {raw}')
+        mg_path=hidden/'mg.cmd'
+        mg_cmd=('@echo off\r\nrem AIMCP remote gateway: only invokes the thin MCP client.\r\n'
+                '"'+py+'" "'+bridge_path+'" %*\r\n').encode('utf-8')
+    else:
+        mg_path=hidden/'mg'
+        mg_cmd=(b'#!/bin/sh\n# AIMCP remote gateway: only invokes the thin MCP client.\n'
+                +('exec '+json.dumps(py)+' '+json.dumps(bridge_path)+' "$@"\n').encode('utf-8'))
+    files={hidden/'bridge.py':bridge,mg_path:mg_cmd,hidden/'config.json':cfg,
            hidden/'.gitignore':b'*\n!.gitignore\n',
            project/'.mcp.json':claude,codex_path:codex.encode('utf-8')}
+    managed=(hidden/'bridge.py',mg_path,hidden/'config.json',hidden/'.gitignore')
     for path,data in files.items():
-        if path.exists() and path in (hidden/'bridge.py',hidden/'mg',hidden/'config.json',hidden/'.gitignore') and path.read_bytes()!=data:
+        if path.exists() and path in managed and path.read_bytes()!=data:
             raise ValueError(f'existing project file differs; refusing overwrite: {path}')
     return files
 
@@ -246,7 +258,7 @@ def install(project:Path,server:str,bridge:bytes,apply:bool=True):
     if apply:
         for path,data in files.items():
             if path.exists() and path.read_bytes()==data:continue
-            atomically(path,data,0o755 if path.name=='mg' and path.parent.name=='.aimcp' else 0o644)
+            atomically(path,data,0o755 if path.name in ('mg','mg.cmd') and path.parent.name=='.aimcp' else 0o644)
     return result
 
 def main(argv=None):

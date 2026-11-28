@@ -6,6 +6,9 @@ No authenticated offline execution is available. The private engine runs on the 
 """
 from __future__ import annotations
 import argparse
+import csv
+import io as _io
+import shutil
 import subprocess
 import platform
 import base64
@@ -21,7 +24,9 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+from cryptography.hazmat.primitives import hashes, serialization
 
 BASE=Path(os.environ.get('MG_CLIENT_HOME',str(Path.home()/'.aimcp-client'))).expanduser()
 KEY=BASE/'device-private.pem'
@@ -34,9 +39,19 @@ MAX_WIRE=30000
 HELPER_SOURCE = Path(__file__).resolve().parent / 'security' / 'mg_secure_enclave.swift'
 HELPER_BIN = BASE / 'bin' / 'mg-secure-enclave'
 
+IS_WINDOWS = platform.system() == 'Windows'
+IS_MAC = platform.system() == 'Darwin'
+DEFAULT_LABEL = 'win' if IS_WINDOWS else ('mac' if IS_MAC else 'linux')
+
+# Windows の TPM 署名鍵 (CNG Microsoft Platform Crypto Provider)。
+# Secure Enclave と同じ役割: 秘密鍵をエクスポート不可の形で端末に封じる。
+TPM_HELPER = Path(__file__).resolve().parent / 'security' / 'mg_windows_tpm.ps1'
+TPM_KEY_NAME = 'AIMCP-device-signing-key'
+
 def enclave_helper() -> Path:
-    if platform.system() != 'Darwin':
-        raise RuntimeError('Secure Enclave requires a compatible Mac')
+    if not IS_MAC:
+        raise RuntimeError('Secure Enclave is macOS only; use --key-type windows-tpm on Windows, '
+                           'or --key-type ed25519 (default) elsewhere')
     if not HELPER_SOURCE.is_file():
         raise RuntimeError('Secure Enclave helper source not installed')
     if not HELPER_BIN.is_file():
@@ -67,6 +82,113 @@ def enclave_run(operation: str, payload: bytes = b'') -> str:
 def encoded(data:bytes)->str:
     return base64.urlsafe_b64encode(data).rstrip(b'=').decode('ascii')
 
+def decoded(text:str)->bytes:
+    return base64.urlsafe_b64decode(text + '=' * (-len(text) % 4))
+
+# ---- Windows: TPM 署名鍵 (Secure Enclave 相当) ----
+
+def powershell()->str:
+    for exe in ('pwsh','powershell'):
+        found=shutil.which(exe)
+        if found:return found
+    raise RuntimeError('PowerShell not found; TPM-backed keys require powershell.exe')
+
+def tpm_run(operation:str,payload:bytes=b'')->bytes:
+    """TPM ヘルパーを 1 回呼ぶ。戻り値は base64 を解いた生バイト列。"""
+    if not IS_WINDOWS:
+        raise RuntimeError('TPM-backed keys are Windows only; use --key-type ed25519 '
+                           '(or --key-type secure-enclave on macOS)')
+    if not TPM_HELPER.is_file():
+        raise RuntimeError('Windows TPM helper script not installed; reinstall the public AIMCP client')
+    cmd=[powershell(),'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
+         '-File',str(TPM_HELPER),'-Operation',operation,'-KeyName',TPM_KEY_NAME]
+    if payload:cmd+=['-PayloadB64',base64.b64encode(payload).decode('ascii')]
+    result=subprocess.run(cmd,capture_output=True,timeout=60)
+    if result.returncode!=0:
+        detail=result.stderr.decode('utf-8','replace').strip().splitlines()
+        raise RuntimeError('Windows TPM key unavailable (TPM 2.0 and Platform Crypto Provider required): '
+                           +(detail[-1][:180] if detail else 'no diagnostic output'))
+    try:
+        return base64.b64decode(result.stdout.decode('ascii','strict').strip(),validate=True)
+    except Exception:
+        raise RuntimeError('Windows TPM helper returned unreadable output') from None
+
+def der_from_rs(raw:bytes)->bytes:
+    """CNG は IEEE P1363 (r||s) を返す。サーバーは DER ECDSA を検証する。"""
+    if len(raw)!=64:
+        raise RuntimeError('unexpected ECDSA signature length from the TPM helper')
+    return encode_dss_signature(int.from_bytes(raw[:32],'big'),int.from_bytes(raw[32:],'big'))
+
+def tpm_public()->str:
+    public=tpm_run('init')
+    if len(public)!=65 or public[0]!=0x04:
+        raise RuntimeError('TPM helper returned an unexpected public key format')
+    return encoded(public)
+
+def tpm_sign(signed:bytes)->str:
+    return encoded(der_from_rs(tpm_run('sign',signed)))
+
+def tpm_selftest(public:str)->None:
+    """端末登録の前にローカルで署名→検証まで通す。
+
+    1 アカウント 1 端末のため、署名できない鍵で登録してしまうと
+    端末枠を消費したまま使えなくなる。登録前に必ず実証する。
+    """
+    probe=b'aimcp-tpm-selftest\n'+secrets.token_bytes(32)
+    signature=decoded(tpm_sign(probe))
+    point=ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(),decoded(public))
+    point.verify(signature,probe,ec.ECDSA(hashes.SHA256()))
+
+# ---- NTFS の権限強化 (POSIX のモードビットが効かない環境向け) ----
+
+def windows_sid()->str|None:
+    try:
+        result=subprocess.run(['whoami','/user','/fo','csv','/nh'],
+                              capture_output=True,text=True,timeout=15)
+        if result.returncode!=0:return None
+        row=next(csv.reader(_io.StringIO(result.stdout.strip())),None)
+        if not row:return None
+        sid=row[-1].strip()
+        return sid if sid.upper().startswith('S-1-') else None
+    except Exception:
+        return None
+
+def harden(path:Path,*,directory:bool=False)->dict:
+    """NTFS では chmod 0o600 が読み取り専用フラグしか動かさない。
+
+    継承 ACE を切り、所有ユーザーの SID だけにフルコントロールを付け直す。
+    POSIX ではモードビットが実効なので何もしない。
+    """
+    if not IS_WINDOWS:
+        return {'path':str(path),'applied':False,'method':'posix-mode-bits'}
+    sid=windows_sid()
+    if sid is None:
+        return {'path':str(path),'applied':False,'method':'sid-unavailable'}
+    spec=f'*{sid}:(OI)(CI)(F)' if directory else f'*{sid}:(F)'
+    result=subprocess.run(['icacls',str(path),'/inheritance:r','/grant:r',spec],
+                          capture_output=True,text=True,timeout=30)
+    info={'path':str(path),'applied':result.returncode==0,'method':'icacls','sid':sid}
+    if result.returncode!=0:
+        info['detail']=((result.stderr or result.stdout) or '').strip()[:200]
+    return info
+
+def warn_unhardened(info:dict)->None:
+    if not IS_WINDOWS or info.get('applied'):return
+    print('AIMCP warning: NTFS permissions on '+info['path']+' could not be restricted ('
+          +str(info.get('method'))+'). Run "aimcp harden", or apply manually:\n'
+          '  icacls "%USERPROFILE%\\.aimcp-client" /inheritance:r /grant:r "%USERNAME%:(OI)(CI)(F)"',
+          file=sys.stderr)
+
+def local_permissions()->dict:
+    """鍵フォルダの実際の権限を返す (検証可能な形で利用者に見せる)。"""
+    if IS_WINDOWS:
+        result=subprocess.run(['icacls',str(BASE)],capture_output=True,text=True,timeout=30)
+        return {'kind':'ntfs-acl','output':(result.stdout or result.stderr).strip()[:2000]}
+    entries={}
+    for path in (BASE,KEY,CONFIG):
+        if path.exists():entries[str(path)]=oct(path.stat().st_mode & 0o777)
+    return {'kind':'posix-mode','entries':entries}
+
 def verify_url(url:str)->str:
     url=url.rstrip('/')
     parsed=urlsplit(url)
@@ -77,16 +199,21 @@ def verify_url(url:str)->str:
 def save_private(key):
     BASE.mkdir(parents=True,exist_ok=True)
     os.chmod(BASE,0o700)
+    warn_unhardened(harden(BASE,directory=True))
     if KEY.exists():raise RuntimeError('device signing key already exists; do not overwrite')
     pem=key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption())
     fd=os.open(KEY,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
     with os.fdopen(fd,'wb') as f:f.write(pem)
+    warn_unhardened(harden(KEY))
 
 def private_key():
     return serialization.load_pem_private_key(KEY.read_bytes(),password=None)
 
 def save_config(data):
     BASE.mkdir(parents=True,exist_ok=True)
+    try:os.chmod(BASE,0o700)
+    except OSError:pass
+    harden(BASE,directory=True)
     tmp=BASE/f'.config-{secrets.token_hex(6)}.tmp'
     fd=os.open(tmp,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
     try:
@@ -94,6 +221,7 @@ def save_config(data):
             json.dump(data,f,ensure_ascii=False)
             f.flush();os.fsync(f.fileno())
         os.replace(tmp,CONFIG)
+        warn_unhardened(harden(CONFIG))
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -104,7 +232,7 @@ def request_json(url,path,data):
         with urllib.request.urlopen(req,timeout=20) as r:return json.load(r)
     except urllib.error.HTTPError as e:raise RuntimeError(f'AIMCP request denied: HTTP {e.code}') from None
 
-def enroll(url,email,password,label='mac',key_type='ed25519',token=''):
+def enroll(url,email,password,label=DEFAULT_LABEL,key_type='ed25519',token=''):
     url=verify_url(url)
     if CONFIG.exists():raise RuntimeError('device already activated; ask admin to transfer the device')
     if key_type == 'secure-enclave':
@@ -112,6 +240,17 @@ def enroll(url,email,password,label='mac',key_type='ed25519',token=''):
             raise RuntimeError('software key present; explicit migration required')
         public= enclave_run('init')
         wire_key_type = 'p256'
+        backend = 'secure-enclave'
+        new_key = False
+        key = None
+    elif key_type == 'windows-tpm':
+        if KEY.exists():
+            raise RuntimeError('software key present; explicit migration required')
+        public=tpm_public()
+        # 登録前に必ずローカルで署名→検証を通す。通らない端末では登録しない。
+        tpm_selftest(public)
+        wire_key_type = 'p256'
+        backend = 'windows-tpm'
         new_key = False
         key = None
     elif key_type == 'ed25519':
@@ -120,14 +259,15 @@ def enroll(url,email,password,label='mac',key_type='ed25519',token=''):
         pub=key.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
         public=encoded(pub)
         wire_key_type='ed25519'
+        backend='software'
     else:
         raise ValueError('unsupported key type')
     result=request_json(url,'/v1/activate',{'email':email,'password':password,
         'activation_token':token,'public_key':public,'key_type':wire_key_type,'label':label})
     if new_key:save_private(key)
     save_config({'server':url,'device_id':result['device_id'],
-                 'key_type':wire_key_type,'created_at':int(time.time())})
-    return {'activated':True,'device_id':result['device_id']}
+                 'key_type':wire_key_type,'backend':backend,'created_at':int(time.time())})
+    return {'activated':True,'device_id':result['device_id'],'key_backend':backend}
 
 def remote_mcp(frame:dict):
     config=json.loads(CONFIG.read_text('utf-8'))
@@ -137,7 +277,11 @@ def remote_mcp(frame:dict):
     ts=str(int(time.time()));nonce=secrets.token_urlsafe(24)
     sign_data='\n'.join(['POST',PATH,ts,nonce,hashlib.sha256(body).hexdigest()]).encode()
     if config.get('key_type','ed25519') == 'p256':
-        signature=enclave_run('sign',sign_data)
+        # backend 未記録の既存設定は Secure Enclave (v10.1.1 までの唯一の p256 経路)
+        if config.get('backend','secure-enclave') == 'windows-tpm':
+            signature=tpm_sign(sign_data)
+        else:
+            signature=enclave_run('sign',sign_data)
     else:
         signature=encoded(private_key().sign(sign_data))
     headers={'Content-Type':'application/json','X-MG-Device':config['device_id'],
@@ -197,7 +341,11 @@ def ensure_required_skill():
 def main():
     ap=argparse.ArgumentParser()
     sub=ap.add_subparsers(dest='action',required=True)
-    ac=sub.add_parser('activate');ac.add_argument('--server',required=True);ac.add_argument('--email',required=True);ac.add_argument('--label',default='mac');ac.add_argument('--key-type',choices=['ed25519','secure-enclave'],default='ed25519');ac.add_argument('--token',default='',help='portal-issued activation key (skips password prompt)')
+    ac=sub.add_parser('activate');ac.add_argument('--server',required=True);ac.add_argument('--email',required=True);ac.add_argument('--label',default=DEFAULT_LABEL)
+    ac.add_argument('--key-type',choices=['ed25519','secure-enclave','windows-tpm'],default='ed25519',
+                    help='ed25519=software key (all OS, default); secure-enclave=macOS hardware key; windows-tpm=Windows TPM 2.0 hardware key')
+    ac.add_argument('--token',default='',help='portal-issued activation key (skips password prompt)')
+    sub.add_parser('harden',help='Re-apply owner-only permissions on the local AIMCP key folder and show the result')
     sub.add_parser('mcp');sub.add_parser('status');sub.add_parser('subscription');tl=sub.add_parser('tools')
     rp=sub.add_parser('route',help='Local V8 selection preview (no model call, no source upload)')
     rp.add_argument('--claim-kind',required=True,choices=['python_symbol','python_symbol_absent','exact_quote','sha256','json_value','json_consensus'])
@@ -220,6 +368,15 @@ def main():
     try:
         if a.action in ('mcp','status','tools','call','verify','compare','route','subscription'):ensure_required_skill()
         if a.action=='activate':result=enroll(a.server,a.email,'' if a.token else getpass.getpass('AIMCP password: '),a.label,a.key_type,a.token)
+        elif a.action=='harden':
+            # 端末登録前でも動く純ローカル操作。遠隔呼び出しは行わない。
+            BASE.mkdir(parents=True,exist_ok=True)
+            try:os.chmod(BASE,0o700)
+            except OSError:pass
+            applied=[harden(BASE,directory=True)]+[harden(path) for path in (KEY,CONFIG) if path.exists()]
+            result={'ok':all(x['applied'] for x in applied) or not IS_WINDOWS,
+                    'platform':platform.system(),'base':str(BASE),
+                    'applied':applied,'permissions':local_permissions()}
         elif a.action=='mcp':return stdio()
         elif a.action=='compare':
             if not a.consent_to_upload:
