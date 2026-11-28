@@ -1,4 +1,4 @@
-# AIMCP V10.1.3 — npm public bridge (Windows / macOS / Linux)
+# AIMCP V10.1.4 — npm public bridge (Windows / macOS / Linux)
 
 Windows / macOS / Linux, Node.js 20+, Python 3 with venv (3.12 recommended), Git for GitHub installs.
 
@@ -7,7 +7,7 @@ On Windows: install Node.js 20+ (`winget install OpenJS.NodeJS.LTS`), Python 3 w
 macOS / Linux (bash, zsh):
 
 ```sh
-npm install -g 'github:YOUR-ORG/aimcp-mcp#v10.1.3'
+npm install -g 'github:YOUR-ORG/aimcp-mcp#v10.1.4'
 aimcp setup
 aimcp activate --server 'https://YOUR-STAGING-HOST' --email 'poc@example.com'
 aimcp status
@@ -20,7 +20,7 @@ Windows (PowerShell or Command Prompt) — **the quoting is different**. `cmd.ex
 treat `'` as a quote character and `$(...)` is POSIX shell syntax, so use `"` and `cmd /c`:
 
 ```bat
-npm install -g "github:YOUR-ORG/aimcp-mcp#v10.1.3"
+npm install -g "github:YOUR-ORG/aimcp-mcp#v10.1.4"
 aimcp setup
 aimcp activate --server "https://YOUR-STAGING-HOST" --email "poc@example.com"
 aimcp status
@@ -28,6 +28,20 @@ aimcp tools
 claude mcp add --transport stdio --scope user aimcp -- cmd /c aimcp mcp
 codex mcp add aimcp -- cmd /c aimcp mcp
 ```
+
+`aimcp activate` strips a matching pair of surrounding quotes from `--server`, `--email`,
+`--token` and `--label`, and says so on stderr. `cmd.exe` leaves `'...'` in the value, which
+previously surfaced as a misleading "AIMCP requires HTTPS" error.
+
+The password prompt hides what you type. Add `--show-password` to type it visibly, or skip
+the prompt entirely with a portal-issued activation key:
+
+```bat
+aimcp activate --server "https://YOUR-HOST" --email "you@example.com" --token "mgk_..."
+```
+
+The key is single-use and expires 15 minutes after it is issued. The customer portal shows
+the whole command with the key already embedded, so there is nothing to assemble by hand.
 
 On Windows an MCP host cannot launch `aimcp` directly (npm installs it as `aimcp.cmd`, and
 Node refuses to spawn `.cmd` without a shell), so the stdio command must go through `cmd /c`.

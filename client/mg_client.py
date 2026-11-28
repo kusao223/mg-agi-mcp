@@ -189,6 +189,19 @@ def local_permissions()->dict:
         if path.exists():entries[str(path)]=oct(path.stat().st_mode & 0o777)
     return {'kind':'posix-mode','entries':entries}
 
+def unquoted(value:str,name:str)->str:
+    """cmd.exe は ' を引用符として扱わないため、値に引用符が残ったまま渡ってくる。
+
+    URL・メール・認証キーのいずれも前後に引用符を含むことは無いので、
+    対になっている引用符を取り除いたうえで、取り除いたことを知らせる。
+    """
+    text=str(value).strip()
+    while len(text)>=2 and text[0]==text[-1] and text[0] in ('"',"'"):
+        text=text[1:-1].strip()
+        print(f'AIMCP note: removed surrounding quotes from --{name} '
+              '(cmd.exe does not strip them; use "..." or no quotes)',file=sys.stderr)
+    return text
+
 def verify_url(url:str)->str:
     url=url.rstrip('/')
     parsed=urlsplit(url)
@@ -230,7 +243,18 @@ def request_json(url,path,data):
     req=urllib.request.Request(url+path,data=raw,method='POST',headers={'Content-Type':'application/json'})
     try:
         with urllib.request.urlopen(req,timeout=20) as r:return json.load(r)
-    except urllib.error.HTTPError as e:raise RuntimeError(f'AIMCP request denied: HTTP {e.code}') from None
+    except urllib.error.HTTPError as e:
+        detail=''
+        try:
+            payload=json.loads(e.read().decode('utf-8','replace'))
+            if isinstance(payload,dict) and isinstance(payload.get('detail'),str):detail=payload['detail'][:200]
+        except Exception:pass
+        hint=''
+        if e.code==401 and path=='/v1/activate':
+            hint=(' | the activation key is single-use and expires 15 minutes after it is issued: '
+                  're-issue it in the portal, and make sure no quote characters were copied with it. '
+                  'To use the account password instead, omit --token.')
+        raise RuntimeError(f'AIMCP request denied: HTTP {e.code}'+(f' ({detail})' if detail else '')+hint) from None
 
 def enroll(url,email,password,label=DEFAULT_LABEL,key_type='ed25519',token=''):
     url=verify_url(url)
@@ -344,7 +368,8 @@ def main():
     ac=sub.add_parser('activate');ac.add_argument('--server',required=True);ac.add_argument('--email',required=True);ac.add_argument('--label',default=DEFAULT_LABEL)
     ac.add_argument('--key-type',choices=['ed25519','secure-enclave','windows-tpm'],default='ed25519',
                     help='ed25519=software key (all OS, default); secure-enclave=macOS hardware key; windows-tpm=Windows TPM 2.0 hardware key')
-    ac.add_argument('--token',default='',help='portal-issued activation key (skips password prompt)')
+    ac.add_argument('--token',default='',help='portal-issued activation key (skips the password prompt)')
+    ac.add_argument('--show-password',action='store_true',help='show the password while typing (terminals that hide it make typos hard to spot)')
     sub.add_parser('harden',help='Re-apply owner-only permissions on the local AIMCP key folder and show the result')
     sub.add_parser('mcp');sub.add_parser('status');sub.add_parser('subscription');tl=sub.add_parser('tools')
     rp=sub.add_parser('route',help='Local V8 selection preview (no model call, no source upload)')
@@ -367,7 +392,13 @@ def main():
     a=ap.parse_args()
     try:
         if a.action in ('mcp','status','tools','call','verify','compare','route','subscription'):ensure_required_skill()
-        if a.action=='activate':result=enroll(a.server,a.email,'' if a.token else getpass.getpass('AIMCP password: '),a.label,a.key_type,a.token)
+        if a.action=='activate':
+            server=unquoted(a.server,'server');email=unquoted(a.email,'email')
+            token=unquoted(a.token,'token') if a.token else ''
+            if token:password=''
+            elif a.show_password:password=input('AIMCP password (visible): ')
+            else:password=getpass.getpass('AIMCP password (hidden; add --show-password to see it): ')
+            result=enroll(server,email,password,unquoted(a.label,'label'),a.key_type,token)
         elif a.action=='harden':
             # 端末登録前でも動く純ローカル操作。遠隔呼び出しは行わない。
             BASE.mkdir(parents=True,exist_ok=True)

@@ -1,6 +1,6 @@
 {
   "name": "@rigare-japan/aimcp",
-  "version": "10.1.3",
+  "version": "10.1.4",
   "description": "AIMCP public signed MCP bridge (Windows / macOS / Linux)",
   "bin": {
     "aimcp": "bin/aimcp.cjs"
