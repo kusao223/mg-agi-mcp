@@ -1,10 +1,10 @@
 ---
-name: aimcp-remote
-summary: Invoke licensed AIMCP remote capabilities via project MCP server only.
+name: mgagi-remote
+summary: Invoke licensed MG AGI remote capabilities via project MCP server only.
 ---
-# AIMCP remote-only
+# MG AGI remote-only
 
-Use MCP tools exposed by `aimcp`; the private engine never runs locally. Do not fabricate PASS or bypass the cloud authorization/validation. Ask before sending source code to the operator's server. When connectivity fails, report `UNKNOWN/UNAVAILABLE` rather than treating local fallbacks as verified AIMCP output.
+Use MCP tools exposed by `mgagi`; the private engine never runs locally. Do not fabricate PASS or bypass the cloud authorization/validation. Ask before sending source code to the operator's server. When connectivity fails, report `UNKNOWN/UNAVAILABLE` rather than treating local fallbacks as verified MG AGI output.
 
 ## V6.0 verified response boundary
 
@@ -20,7 +20,7 @@ native Claude/Codex chat and cannot intercept or block the host's own output.
 
 The public `compare` command checks one JSON Pointer across 2–4 explicitly chosen
 JSON snapshots. It requires `--consent-to-upload` and uploads them to the
-AIMCP cloud (not to any external model). The result is only evidence consistency,
+MG AGI cloud (not to any external model). The result is only evidence consistency,
 NOT factual truth. A mismatch returns ABSTAIN. Never describe ABSTAIN as success.
 Use `mg_truth_consensus` through authenticated MCP when direct JSON comparison is
 appropriate; do not invent a value when snapshots are contradictory.

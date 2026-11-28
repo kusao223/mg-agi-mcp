@@ -10,7 +10,7 @@ const version = require('../package.json').version;
 const NODE_MIN = 20;
 const IS_WIN = process.platform === 'win32';
 
-const home = path.join(os.homedir(), '.aimcp-npm', version);
+const home = path.join(os.homedir(), '.mgagi-npm', version);
 const venv = path.join(home, 'venv');
 // Windows の venv は Scripts\python.exe、それ以外は bin/python
 const venvPython = path.join(venv, IS_WIN ? 'Scripts' : 'bin', IS_WIN ? 'python.exe' : 'python');
@@ -18,7 +18,7 @@ const args = process.argv.slice(2);
 
 function run(command, argv) {
   const result = spawnSync(command, argv, { stdio: 'inherit', shell: false });
-  if (result.error) { console.error('AIMCP: ' + result.error.message); process.exit(1); }
+  if (result.error) { console.error('MG AGI: ' + result.error.message); process.exit(1); }
   if (result.status !== 0) process.exit(result.status === null ? 1 : result.status);
 }
 function ok(command, argv) {
@@ -33,9 +33,9 @@ function tryUpgradeNode() {
   // volta はユーザー単位で切り替えが永続するため自動実行してよい。
   // nvm はシェル関数、fnm は現在シェルのみ有効なので、子プロセスから変更しても持続しない。
   if (ok('volta', ['--version'])) {
-    console.error('AIMCP: volta を検出しました。Node ' + NODE_MIN + ' を導入します。');
+    console.error('MG AGI: volta を検出しました。Node ' + NODE_MIN + ' を導入します。');
     run('volta', ['install', 'node@' + NODE_MIN]);
-    console.error('AIMCP: 導入しました。同じコマンドをもう一度実行してください。');
+    console.error('MG AGI: 導入しました。同じコマンドをもう一度実行してください。');
     return true;
   }
   return false;
@@ -43,9 +43,9 @@ function tryUpgradeNode() {
 
 function requireNode() {
   if (nodeMajor() >= NODE_MIN) return;
-  console.error('AIMCP: Node.js ' + NODE_MIN + ' 以上が必要です (現在 v' + process.versions.node + ')');
+  console.error('MG AGI: Node.js ' + NODE_MIN + ' 以上が必要です (現在 v' + process.versions.node + ')');
   if (tryUpgradeNode()) process.exit(0);
-  console.error('AIMCP: 次のいずれかで更新してください。');
+  console.error('MG AGI: 次のいずれかで更新してください。');
   if (IS_WIN) {
     console.error('  winget install OpenJS.NodeJS.LTS');
     console.error('  または https://nodejs.org/ja/download から LTS 版を導入');
@@ -71,34 +71,37 @@ function findPython() {
 }
 
 if (!args.length || args[0] === '--help') {
-  console.log('AIMCP ' + version
-    + '\n  aimcp setup   # Python 3.12 recommended; install dependencies in private venv'
-    + '\n  aimcp activate --server https://YOUR-HOST --email YOU@example.com [--token PORTAL-KEY]'
+  console.log('MG AGI ' + version
+    + '\n  mgagi setup   # Python 3.12 recommended; install dependencies in private venv'
+    + '\n  mgagi activate --server https://YOUR-HOST --email YOU@example.com [--token PORTAL-KEY]'
     + '\n                [--key-type ed25519|secure-enclave(macOS)|windows-tpm(Windows)]'
-    + '\n  aimcp harden  # re-apply owner-only permissions on the local key folder'
-    + '\n  aimcp status | tools | mcp | verify | compare | subscription'
+    + '\n  mgagi harden  # re-apply owner-only permissions on the local key folder'
+    + '\n  mgagi upgrade # update to the newest published version (same as mgagi-upgrade)'
+    + '\n  mgagi status | tools | mcp | verify | compare | subscription'
     + '\n  Supported: Windows / macOS / Linux, Node >= ' + NODE_MIN);
 } else if (args[0] === '--version') {
   console.log(version);
+} else if (args[0] === 'upgrade') {
+  require('./upgrade.cjs')(args.slice(1)).then(code => process.exit(code));
 } else if (args[0] === 'setup') {
   requireNode();
-  if (args.length !== 1) { console.error('Usage: aimcp setup'); process.exit(2); }
+  if (args.length !== 1) { console.error('Usage: mgagi setup'); process.exit(2); }
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   // Windows の NTFS では POSIX モードが無効。失敗しても処理を止めない。
   try { fs.chmodSync(home, 0o700); } catch (e) { /* Windows: 権限は ACL 管理 */ }
   if (!fs.existsSync(venvPython)) {
     const py = findPython();
     if (!py) {
-      console.error('AIMCP: Python 3 が見つかりません。');
+      console.error('MG AGI: Python 3 が見つかりません。');
       if (IS_WIN) console.error('  https://www.python.org/downloads/ から導入し、インストーラの "Add python.exe to PATH" を有効にしてください。');
       process.exit(1);
     }
     run(py.cmd, py.pre.concat(['-m', 'venv', venv]));
   }
   run(venvPython, ['-m', 'pip', 'install', '-r', path.join(root, 'client', 'requirements.txt')]);
-  console.log('AIMCP dependencies ready. Next: aimcp activate');
+  console.log('MG AGI dependencies ready. Next: mgagi activate');
 } else {
   requireNode();
-  if (!fs.existsSync(venvPython)) { console.error('Run aimcp setup first.'); process.exit(1); }
+  if (!fs.existsSync(venvPython)) { console.error('Run mgagi setup first.'); process.exit(1); }
   run(venvPython, [path.join(root, 'client', 'mg_client.py')].concat(args));
 }

@@ -1,9 +1,10 @@
 {
-  "name": "@rigare-japan/aimcp",
-  "version": "10.1.4",
-  "description": "AIMCP public signed MCP bridge (Windows / macOS / Linux)",
+  "name": "@mgf/mg-agi",
+  "version": "10.2.0",
+  "description": "MG AGI public signed MCP bridge (Windows / macOS / Linux)",
   "bin": {
-    "aimcp": "bin/aimcp.cjs"
+    "mgagi": "bin/mgagi.cjs",
+    "mgagi-upgrade": "bin/mgagi-upgrade.cjs"
   },
   "files": [
     "bin/",

@@ -1,11 +1,11 @@
-// AIMCP public macOS Secure Enclave signing helper (client-side only).
+// MG AGI public macOS Secure Enclave signing helper (client-side only).
 // Client-side key creation is hardware backed on supported Macs, but the
 // remote service CANNOT independently attest that hardware created the key.
 import Foundation
 import CryptoKit
 import Security
 
-let service = "com.rigare.aimcp.signer.v1"
+let service = "com.mgf.mgagi.signer.v1"
 let account = "device-key"
 
 func getKeyData() throws -> Data? {
@@ -20,14 +20,14 @@ func getKeyData() throws -> Data? {
     let status = SecItemCopyMatching(q as CFDictionary, &item)
     if status == errSecItemNotFound { return nil }
     guard status == errSecSuccess, let value = item as? Data else {
-        throw NSError(domain: "AIMCP.Keychain", code: Int(status))
+        throw NSError(domain: "MGAGI.Keychain", code: Int(status))
     }
     return value
 }
 
 func existingKey() throws -> SecureEnclave.P256.Signing.PrivateKey {
     guard let representation = try getKeyData() else {
-        throw NSError(domain:"AIMCP", code: 20,
+        throw NSError(domain:"MGAGI", code: 20,
             userInfo:[NSLocalizedDescriptionKey:"Secure Enclave key not enrolled"])
     }
     return try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: representation)
@@ -43,7 +43,7 @@ func publicKey() throws -> String {
 
 func makeKey() throws -> String {
     guard SecureEnclave.isAvailable else {
-        throw NSError(domain:"AIMCP", code:21,
+        throw NSError(domain:"MGAGI", code:21,
             userInfo:[NSLocalizedDescriptionKey:"Secure Enclave not available"])
     }
     if try getKeyData() != nil { return try publicKey() }
@@ -52,7 +52,7 @@ func makeKey() throws -> String {
         kCFAllocatorDefault, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
         .privateKeyUsage, &error) else {
         if let error = error?.takeRetainedValue() { throw error as Error }
-        throw NSError(domain:"AIMCP",code:22)
+        throw NSError(domain:"MGAGI",code:22)
     }
     let privateKey = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
     // This is an encrypted handle to hardware-bound key material, not exportable
@@ -66,7 +66,7 @@ func makeKey() throws -> String {
     ]
     let status = SecItemAdd(q as CFDictionary, nil)
     guard status == errSecSuccess else {
-        throw NSError(domain:"AIMCP.Keychain", code:Int(status))
+        throw NSError(domain:"MGAGI.Keychain", code:Int(status))
     }
     return try publicKey()
 }
@@ -80,17 +80,17 @@ func sign(_ message: Data) throws -> String {
 }
 
 do {
-    guard CommandLine.arguments.count == 2 else { throw NSError(domain:"AIMCP",code:30) }
+    guard CommandLine.arguments.count == 2 else { throw NSError(domain:"MGAGI",code:30) }
     switch CommandLine.arguments[1] {
     case "init": print(try makeKey())
     case "public": print(try publicKey())
     case "sign":
         let message = FileHandle.standardInput.readDataToEndOfFile()
-        if message.count > 4096 { throw NSError(domain:"AIMCP",code:31) }
+        if message.count > 4096 { throw NSError(domain:"MGAGI",code:31) }
         print(try sign(message))
-    default: throw NSError(domain:"AIMCP",code:32)
+    default: throw NSError(domain:"MGAGI",code:32)
     }
 } catch {
-    fputs("AIMCP Secure Enclave operation failed (key unavailable/locked)\n", stderr)
+    fputs("MG AGI Secure Enclave operation failed (key unavailable/locked)\n", stderr)
     exit(1)
 }

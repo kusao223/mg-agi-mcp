@@ -1,6 +1,6 @@
 #Requires -Version 5
 <#
-AIMCP Windows TPM signing helper (public client component).
+MG AGI Windows TPM signing helper (public client component).
 
 TPM (CNG "Microsoft Platform Crypto Provider") 内に ECDSA P-256 の端末署名鍵を保持し、
 署名だけを行う。秘密鍵はエクスポート不可 (ExportPolicy = None) で、
@@ -25,7 +25,7 @@ function Open-DeviceKey([bool]$create) {
   if ([System.Security.Cryptography.CngKey]::Exists($KeyName, $provider)) {
     return [System.Security.Cryptography.CngKey]::Open($KeyName, $provider)
   }
-  if (-not $create) { throw 'AIMCP TPM device key not found' }
+  if (-not $create) { throw 'MG AGI TPM device key not found' }
   $p = New-Object System.Security.Cryptography.CngKeyCreationParameters
   $p.Provider = $provider
   # エクスポート不可。鍵は TPM から出せない。
