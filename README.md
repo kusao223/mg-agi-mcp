@@ -1,18 +1,38 @@
-# AIMCP V10.1.2 — npm public bridge (Windows / macOS / Linux)
+# AIMCP V10.1.3 — npm public bridge (Windows / macOS / Linux)
 
 Windows / macOS / Linux, Node.js 20+, Python 3 with venv (3.12 recommended), Git for GitHub installs.
 
 On Windows: install Node.js 20+ (`winget install OpenJS.NodeJS.LTS`), Python 3 with "Add python.exe to PATH" enabled, and Git. `aimcp` checks the Node version first and stops with upgrade instructions when it is older than 20. Only the public V10.1 client is included. The private engine and provider keys stay on the operator's cloud. No npm lifecycle scripts are used; setup is explicit.
 
+macOS / Linux (bash, zsh):
+
 ```sh
-npm install -g 'github:YOUR-ORG/aimcp-mcp#v10.1.2'
+npm install -g 'github:YOUR-ORG/aimcp-mcp#v10.1.3'
 aimcp setup
-aimcp activate --server https://YOUR-STAGING-HOST --email poc@example.com
+aimcp activate --server 'https://YOUR-STAGING-HOST' --email 'poc@example.com'
 aimcp status
 aimcp tools
 claude mcp add --transport stdio --scope user aimcp -- "$(command -v aimcp)" mcp
 codex mcp add aimcp -- "$(command -v aimcp)" mcp
 ```
+
+Windows (PowerShell or Command Prompt) — **the quoting is different**. `cmd.exe` does not
+treat `'` as a quote character and `$(...)` is POSIX shell syntax, so use `"` and `cmd /c`:
+
+```bat
+npm install -g "github:YOUR-ORG/aimcp-mcp#v10.1.3"
+aimcp setup
+aimcp activate --server "https://YOUR-STAGING-HOST" --email "poc@example.com"
+aimcp status
+aimcp tools
+claude mcp add --transport stdio --scope user aimcp -- cmd /c aimcp mcp
+codex mcp add aimcp -- cmd /c aimcp mcp
+```
+
+On Windows an MCP host cannot launch `aimcp` directly (npm installs it as `aimcp.cmd`, and
+Node refuses to spawn `.cmd` without a shell), so the stdio command must go through `cmd /c`.
+If `claude mcp list` shows the server failing to start, check that the stored args are
+`["/c", "aimcp", "mcp"]`.
 
 ## Key storage permissions
 
