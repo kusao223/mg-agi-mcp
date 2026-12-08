@@ -1,4 +1,4 @@
-# MG AGI V10.3.0 — npm public bridge (Windows / macOS / Linux)
+# MG AGI V10.4.0 — npm public bridge (Windows / macOS / Linux)
 
 Windows / macOS / Linux, Node.js 20+, Python 3 with venv (3.12 recommended), Git for GitHub installs.
 
@@ -7,7 +7,7 @@ On Windows: install Node.js 20+ (`winget install OpenJS.NodeJS.LTS`), Python 3 w
 macOS / Linux (bash, zsh):
 
 ```sh
-npm install -g 'github:YOUR-ORG/mg-agi-mcp#v10.3.0'
+npm install -g 'github:YOUR-ORG/mg-agi-mcp#v10.4.0'
 mgagi setup
 mgagi activate --server 'https://YOUR-STAGING-HOST' --email 'poc@example.com'
 mgagi status
@@ -20,7 +20,7 @@ Windows (PowerShell or Command Prompt) — **the quoting is different**. `cmd.ex
 treat `'` as a quote character and `$(...)` is POSIX shell syntax, so use `"` and `cmd /c`:
 
 ```bat
-npm install -g "github:YOUR-ORG/mg-agi-mcp#v10.3.0"
+npm install -g "github:YOUR-ORG/mg-agi-mcp#v10.4.0"
 mgagi setup
 mgagi activate --server "https://YOUR-STAGING-HOST" --email "poc@example.com"
 mgagi status
@@ -59,6 +59,25 @@ mgagi upgrade            # same as mgagi-upgrade
 It reads the published tags of `kusao223/mg-agi-mcp`, compares them with the installed
 version, and stops when there is nothing to do. The device registration and the key folder
 are untouched, so no re-activation is needed after an upgrade.
+
+## Releasing this device
+
+One account may hold one active device. To move to a new machine, release the old one first:
+
+```sh
+mgagi deactivate
+```
+
+It signs the request with the device key, so no password and no activation key are needed.
+The server marks the registration inactive and only then are `config.json` and the private
+key deleted locally — never the other way round, or the device slot would stay used with no
+key left to release it.
+
+The same thing can be done from the customer portal (Devices page), per device or for all of
+them, and the portal can release the old device and issue a fresh activation key in one step.
+
+`--local-only` deletes the local files **without** releasing the server registration. Use it
+only when the server cannot be reached at all; the slot then has to be freed in the portal.
 
 ## Status line (optional)
 
@@ -100,7 +119,7 @@ Coming from v10.1.x:
 
 ```bat
 npm uninstall -g @rigare-japan/aimcp
-npm install -g "github:kusao223/mg-agi-mcp#v10.3.0"
+npm install -g "github:kusao223/mg-agi-mcp#v10.4.0"
 mgagi setup
 mgagi status
 claude mcp remove aimcp

@@ -75,6 +75,7 @@ if (!args.length || args[0] === '--help') {
     + '\n  mgagi setup   # Python 3.12 recommended; install dependencies in private venv'
     + '\n  mgagi activate --server https://YOUR-HOST --email YOU@example.com [--token PORTAL-KEY]'
     + '\n                [--key-type ed25519|secure-enclave(macOS)|windows-tpm(Windows)]'
+    + '\n  mgagi deactivate  # release this device on the server and delete the local key'
     + '\n  mgagi harden  # re-apply owner-only permissions on the local key folder'
     + '\n  mgagi upgrade # update to the newest published version (same as mgagi-upgrade)'
     + '\n  mgagi status | tools | mcp | verify | compare | subscription'

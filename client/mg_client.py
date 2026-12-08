@@ -32,6 +32,7 @@ BASE=Path(os.environ.get('MG_CLIENT_HOME',str(Path.home()/'.mgagi-client'))).exp
 KEY=BASE/'device-private.pem'
 CONFIG=BASE/'config.json'
 PATH='/v1/mcp/execute'
+DEACTIVATE_PATH='/v1/device/deactivate'
 MAX_WIRE=30000
 
 # Compile the PUBLIC signing helper locally only on compatible Macs. Never
@@ -309,23 +310,67 @@ def enroll(url,email,password,label=DEFAULT_LABEL,key_type='ed25519',token=''):
                  'key_type':wire_key_type,'backend':backend,'created_at':int(time.time())})
     return {'activated':True,'device_id':result['device_id'],'key_backend':backend}
 
+def sign_request(config:dict,path:str,body:bytes)->dict:
+    """端末鍵でリクエストに署名し、認証ヘッダを返す。鍵の所在は config に従う。"""
+    ts=str(int(time.time()));nonce=secrets.token_urlsafe(24)
+    signed='\n'.join(['POST',path,ts,nonce,hashlib.sha256(body).hexdigest()]).encode()
+    if config.get('key_type','ed25519') == 'p256':
+        # backend 未記録の既存設定は Secure Enclave (v10.1.1 までの唯一の p256 経路)
+        if config.get('backend','secure-enclave') == 'windows-tpm':
+            signature=tpm_sign(signed)
+        else:
+            signature=enclave_run('sign',signed)
+    else:
+        signature=encoded(private_key().sign(signed))
+    return {'X-MG-Device':config['device_id'],'X-MG-Timestamp':ts,
+            'X-MG-Nonce':nonce,'X-MG-Signature':signature}
+
+def deactivate(local_only:bool=False)->dict:
+    """この端末の登録を解除し、ローカルの鍵と設定を消す。
+
+    サーバー側の解除に成功してからローカルを消す。順序を逆にすると
+    「鍵は消えたが 1 台枠は埋まったまま」という復旧不能な状態を作る。
+    """
+    if not CONFIG.exists():
+        raise RuntimeError('this device is not activated; nothing to deactivate')
+    config=json.loads(CONFIG.read_text('utf-8'))
+    released=False
+    if not local_only:
+        url=verify_url(config['server'])
+        body=b'{}'
+        headers={'Content-Type':'application/json',**sign_request(config,DEACTIVATE_PATH,body)}
+        req=urllib.request.Request(url+DEACTIVATE_PATH,data=body,headers=headers,method='POST')
+        try:
+            with urllib.request.urlopen(req,timeout=20) as r: json.load(r)
+            released=True
+        except urllib.error.HTTPError as e:
+            detail=''
+            try:
+                payload=json.loads(e.read().decode('utf-8','replace'))
+                if isinstance(payload,dict) and isinstance(payload.get('detail'),str):detail=payload['detail'][:200]
+            except Exception:pass
+            if e.code==404:
+                # サーバー側に有効な登録が無い = 既に解除済み。ローカルの後始末だけ進める。
+                print('MG AGI: no active registration on the server; cleaning up local files only',file=sys.stderr)
+            else:
+                raise RuntimeError(f'deactivation refused: HTTP {e.code}'+(f' ({detail})' if detail else '')
+                                   +' | the local key was kept. Use --local-only only if you accept that '
+                                   'the server registration stays and must be revoked in the portal.') from None
+    removed=[]
+    for path in (CONFIG,KEY):
+        if path.exists():
+            path.unlink(); removed.append(str(path))
+    if local_only and not released:
+        print('MG AGI warning: local files removed, but the server registration is still active. '
+              'Revoke it in the customer portal (Devices page) or the device slot stays used.',file=sys.stderr)
+    return {'deactivated':True,'server_released':released,'removed':removed}
+
 def remote_mcp(frame:dict):
     config=json.loads(CONFIG.read_text('utf-8'))
     url=verify_url(config['server'])
     body=json.dumps(frame,separators=(',',':'),ensure_ascii=False).encode('utf-8')
     if len(body)>MAX_WIRE:raise RuntimeError('request exceeds permitted size')
-    ts=str(int(time.time()));nonce=secrets.token_urlsafe(24)
-    sign_data='\n'.join(['POST',PATH,ts,nonce,hashlib.sha256(body).hexdigest()]).encode()
-    if config.get('key_type','ed25519') == 'p256':
-        # backend 未記録の既存設定は Secure Enclave (v10.1.1 までの唯一の p256 経路)
-        if config.get('backend','secure-enclave') == 'windows-tpm':
-            signature=tpm_sign(sign_data)
-        else:
-            signature=enclave_run('sign',sign_data)
-    else:
-        signature=encoded(private_key().sign(sign_data))
-    headers={'Content-Type':'application/json','X-MG-Device':config['device_id'],
-             'X-MG-Timestamp':ts,'X-MG-Nonce':nonce,'X-MG-Signature':signature}
+    headers={'Content-Type':'application/json',**sign_request(config,PATH,body)}
     req=urllib.request.Request(url+PATH,data=body,headers=headers,method='POST')
     try:
         timeout=30
@@ -386,6 +431,9 @@ def main():
                     help='ed25519=software key (all OS, default); secure-enclave=macOS hardware key; windows-tpm=Windows TPM 2.0 hardware key')
     ac.add_argument('--token',default='',help='portal-issued activation key (skips the password prompt)')
     ac.add_argument('--show-password',action='store_true',help='show the password while typing (terminals that hide it make typos hard to spot)')
+    dc=sub.add_parser('deactivate',help='Release this device registration on the server and remove the local key')
+    dc.add_argument('--local-only',action='store_true',
+                    help='only delete the local key; the server registration stays active (last resort)')
     sub.add_parser('harden',help='Re-apply owner-only permissions on the local MG AGI key folder and show the result')
     sub.add_parser('mcp');sub.add_parser('status');sub.add_parser('subscription');tl=sub.add_parser('tools')
     rp=sub.add_parser('route',help='Local V8 selection preview (no model call, no source upload)')
@@ -416,6 +464,8 @@ def main():
             elif a.show_password:password=input('MG AGI password (visible): ')
             else:password=getpass.getpass('MG AGI password (hidden; add --show-password to see it): ')
             result=enroll(server,email,password,unquoted(a.label,'label'),a.key_type,token)
+        elif a.action=='deactivate':
+            result=deactivate(a.local_only)
         elif a.action=='harden':
             # 端末登録前でも動く純ローカル操作。遠隔呼び出しは行わない。
             BASE.mkdir(parents=True,exist_ok=True)
