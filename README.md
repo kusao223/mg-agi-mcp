@@ -79,6 +79,22 @@ them, and the portal can release the old device and issue a fresh activation key
 `--local-only` deletes the local files **without** releasing the server registration. Use it
 only when the server cannot be reached at all; the slot then has to be freed in the portal.
 
+## Work-start declaration (raa init)
+
+To make this agent reliably announce **「Rigare AI Agentで作業を開始します。」** at the top of
+every reply in a project, install the declaration hooks (project-scoped):
+
+```sh
+cd /path/to/your/project
+raa init          # or: raa init /path/to/your/project
+```
+
+It writes `.claude/settings.json` with two hooks (existing settings are merged, not replaced):
+a `UserPromptSubmit` hook that injects the requirement, and a `Stop` hook that sends the reply
+back once if the declaration is missing (a loop guard via `stop_hook_active` prevents retries).
+Restart Claude Code in that folder for the hooks to take effect. Override the sentence with the
+`RAA_DECLARATION` env var.
+
 ## Status line (optional)
 
 `raa-statusline` renders the Rigare AI Agent version and the device state in the Claude Code
@@ -97,7 +113,7 @@ work │ Opus 5
 🔧 Rigare AI Agent v10.3.0 ○未登録                      not activated yet
 ```
 
-It reads only local files — no network call, so it does not poll the gateway. If CCAGI SDK
+When run inside a project that has a local install under `.raa-runtime/.raa-client`, it shows that registration (●host + `(local)`), not the global `~/.raa-client`. It reads only local files — no network call, so it does not poll the gateway. If CCAGI SDK
 is installed, its status line is used as the base and the Rigare AI Agent part is appended to the
 line that mentions MCP instead of replacing it. If the command cannot be resolved on
 Windows, use `cmd /c raa-statusline`.

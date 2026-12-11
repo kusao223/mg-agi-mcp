@@ -77,6 +77,7 @@ if (!args.length || args[0] === '--help') {
     + '\n                [--key-type ed25519|secure-enclave(macOS)|windows-tpm(Windows)]'
     + '\n  raa deactivate  # release this device on the server and delete the local key'
     + '\n  raa harden  # re-apply owner-only permissions on the local key folder'
+    + '\n  raa init    # install the "Rigare AI Agent で作業を開始します。" declaration hooks into this project'
     + '\n  raa upgrade # update to the newest published version (same as raa-upgrade)'
     + '\n  raa status | tools | mcp | verify | compare | subscription'
     + '\n  Supported: Windows / macOS / Linux, Node >= ' + NODE_MIN);
@@ -101,6 +102,30 @@ if (!args.length || args[0] === '--help') {
   }
   run(venvPython, ['-m', 'pip', 'install', '-r', path.join(root, 'client', 'requirements.txt')]);
   console.log('Rigare AI Agent dependencies ready. Next: raa activate');
+} else if (args[0] === 'init') {
+  // プロジェクトに「Rigare AI Agent で作業を開始します。」宣言フックを導入する。
+  const target = path.resolve(args[1] || process.cwd());
+  const dir = path.join(target, '.claude');
+  const file = path.join(dir, 'settings.json');
+  const hooksDir = path.join(root, 'hooks');
+  const inject = 'node ' + JSON.stringify(path.join(hooksDir, 'declare-inject.cjs').split(path.sep).join('/'));
+  const gate = 'node ' + JSON.stringify(path.join(hooksDir, 'declare-gate.cjs').split(path.sep).join('/'));
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  if (!cfg.hooks || typeof cfg.hooks !== 'object') cfg.hooks = {};
+  const add = (event, command) => {
+    const list = Array.isArray(cfg.hooks[event]) ? cfg.hooks[event] : (cfg.hooks[event] = []);
+    const has = list.some(g => Array.isArray(g.hooks) && g.hooks.some(h => h && h.command === command));
+    if (!has) list.push({ hooks: [{ type: 'command', command }] });
+    return !has;
+  };
+  const a = add('UserPromptSubmit', inject);
+  const b = add('Stop', gate);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n');
+  console.log('Rigare AI Agent: ' + (a || b ? 'installed' : 'already present') + ' the work-start declaration hooks');
+  console.log('  settings: ' + file);
+  console.log('  次に Claude Code をこのフォルダで開き直すと、毎ターン宣言が入ります。');
 } else {
   requireNode();
   if (!fs.existsSync(venvPython)) { console.error('Run raa setup first.'); process.exit(1); }

@@ -70,19 +70,31 @@ function tagPending() {
     return r.status === 0 && !String(r.stdout).trim();
   } catch { return false; }
 }
-function device() {
-  const base = process.env.MG_CLIENT_HOME || path.join(os.homedir(), '.raa-client');
+function projectLocalHome(dir) {
+  let d = dir;
+  for (let i = 0; i < 12 && d; i++) {
+    const cand = path.join(d, '.raa-runtime', '.raa-client');
+    try { if (fs.statSync(path.join(cand, 'config.json')).isFile()) return cand; } catch { /* 次 */ }
+    const up = path.dirname(d); if (up === d) break; d = up;
+  }
+  return null;
+}
+function device(dir) {
+  const local = dir ? projectLocalHome(dir) : null;
+  const base = process.env.MG_CLIENT_HOME || local || path.join(os.homedir(), '.raa-client');
+  const scope = !process.env.MG_CLIENT_HOME && local ? 'local' : 'global';
   const cfg = readJson(path.join(base, 'config.json'));
-  if (!cfg) return { ok: false, label: '未登録' };
+  if (!cfg) return { ok: false, label: '未登録', scope };
   let host = '';
   try { host = new URL(cfg.server).host; } catch { /* 省略 */ }
-  return { ok: true, label: host || '登録済' };
+  return { ok: true, label: host || '登録済', scope };
 }
-function segment() {
+function segment(dir) {
   if (!PKG.version) return null;
   const star = tagPending() ? C.yellow + '*' + C.off : '';
-  const d = device();
-  const state = d.ok ? `${C.green}●${C.off}${C.dim}${d.label}${C.off}`
+  const d = device(dir);
+  const scope = d.scope === 'local' ? `${C.dim}(local)${C.off}` : '';
+  const state = d.ok ? `${C.green}●${C.off}${C.dim}${d.label}${C.off}${scope}`
                      : `${C.yellow}○${C.off}${C.dim}${d.label}${C.off}`;
   return `${C.dim}Rigare AI Agent${C.off} ${C.cyan}v${PKG.version}${C.off}${star} ${state}`;
 }
@@ -112,7 +124,7 @@ function insideProject(dir) {
 
 function main(payload) {
   const base = ccagiOutput(payload);
-  const seg = segment();
+  const seg = segment(sessionDir(payload));
   if (!seg) return base;                                    // 版数が読めない
   if (base && !insideProject(sessionDir(payload))) return base;  // 別プロジェクトでは足さない
 
