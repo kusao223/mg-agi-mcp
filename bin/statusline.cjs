@@ -99,6 +99,27 @@ function segment(dir) {
   return `${C.dim}Rigare AI Agent${C.off} ${C.cyan}v${PKG.version}${C.off}${star} ${state}`;
 }
 
+// ---- CCAGI SDK が MCP サーバー名を 4 文字 + "…" に切り詰めるので元に戻す ----
+function mcpServerNames(dir) {
+  let d = dir || process.cwd();
+  for (let i = 0; i < 12 && d; i++) {
+    const j = readJson(path.join(d, '.mcp.json'));
+    if (j && j.mcpServers) return Object.keys(j.mcpServers);
+    const up = path.dirname(d); if (up === d) break; d = up;
+  }
+  return [];
+}
+function expandMcpNames(line, dir) {
+  const names = mcpServerNames(dir);
+  if (!names.length) return line;
+  // 「●」「○」直後の <先頭数文字>… を、前方一致するサーバー名へ戻す
+  return line.replace(/([\u25cf\u25cb](?:\u001b\[[0-9;]*m)*)([0-9A-Za-z_-]+)\u2026/g,
+    (m, mark, head) => {
+      const full = names.find(n => n.startsWith(head) && n.length > head.length);
+      return full ? mark + full : m;
+    });
+}
+
 // ---- 入力 ----
 function sessionDir(payload) {
   try {
@@ -138,7 +159,8 @@ function main(payload) {
   }
   const lines = base.split('\n');
   const i = lines.findIndex(l => l.includes('MCP'));
-  if (i >= 0) lines[i] = lines[i].replace(/\s+$/, '') + ` ${C.dim}·${C.off} ` + seg;
+  if (i >= 0) lines[i] = expandMcpNames(lines[i], sessionDir(payload)).replace(/\s+$/, '')
+    + ` ${C.dim}·${C.off} ` + seg;
   else lines.push('  ' + seg);
   return lines.join('\n');
 }
