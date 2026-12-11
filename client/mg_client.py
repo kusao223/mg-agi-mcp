@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Public MG AGI cloud-only stdio MCP bridge: NO proprietary engine here.
+"""Public Rigare AI Agent cloud-only stdio MCP bridge: NO proprietary engine here.
 
 Remote MCP requests are Ed25519 signed, nonce protected and verified for each call.
 No authenticated offline execution is available. The private engine runs on the server.
@@ -28,7 +28,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives import hashes, serialization
 
-BASE=Path(os.environ.get('MG_CLIENT_HOME',str(Path.home()/'.mgagi-client'))).expanduser()
+BASE=Path(os.environ.get('MG_CLIENT_HOME',str(Path.home()/'.raa-client'))).expanduser()
 KEY=BASE/'device-private.pem'
 CONFIG=BASE/'config.json'
 PATH='/v1/mcp/execute'
@@ -40,21 +40,25 @@ MAX_WIRE=30000
 HELPER_SOURCE = Path(__file__).resolve().parent / 'security' / 'mg_secure_enclave.swift'
 HELPER_BIN = BASE / 'bin' / 'mg-secure-enclave'
 
-LEGACY_BASE=Path.home()/'.aimcp-client'   # v10.1 系の保存先 (AIMCP 時代)
+# 改名の履歴: ~/.aimcp-client (AIMCP) -> ~/.mgagi-client (MG AGI) -> ~/.raa-client (Rigare AI Agent)
+LEGACY_BASES=[Path.home()/'.mgagi-client', Path.home()/'.aimcp-client']
 
 def migrate_legacy_home()->None:
-    """改名前 (~/.aimcp-client) の端末鍵を 1 度だけ新しい場所へ移す。
+    """旧名の端末鍵フォルダを 1 度だけ新しい場所へ移す。
 
-    MG_CLIENT_HOME で明示指定されているときは触らない。
+    MG_CLIENT_HOME で明示指定されているときは触らない。新しい方 (.mgagi-client) を優先。
     """
     if os.environ.get('MG_CLIENT_HOME'):return
-    if BASE.exists() or not LEGACY_BASE.is_dir():return
-    try:
-        BASE.parent.mkdir(parents=True,exist_ok=True)
-        LEGACY_BASE.rename(BASE)
-        print(f'MG AGI: moved device credentials from {LEGACY_BASE} to {BASE}',file=sys.stderr)
-    except OSError as e:
-        print(f'MG AGI: could not move {LEGACY_BASE} to {BASE} ({e}); move it manually',file=sys.stderr)
+    if BASE.exists():return
+    for legacy in LEGACY_BASES:
+        if legacy.is_dir():
+            try:
+                BASE.parent.mkdir(parents=True,exist_ok=True)
+                legacy.rename(BASE)
+                print(f'Rigare AI Agent: moved device credentials from {legacy} to {BASE}',file=sys.stderr)
+            except OSError as e:
+                print(f'Rigare AI Agent: could not move {legacy} to {BASE} ({e}); move it manually',file=sys.stderr)
+            return
 
 IS_WINDOWS = platform.system() == 'Windows'
 IS_MAC = platform.system() == 'Darwin'
@@ -63,7 +67,7 @@ DEFAULT_LABEL = 'win' if IS_WINDOWS else ('mac' if IS_MAC else 'linux')
 # Windows の TPM 署名鍵 (CNG Microsoft Platform Crypto Provider)。
 # Secure Enclave と同じ役割: 秘密鍵をエクスポート不可の形で端末に封じる。
 TPM_HELPER = Path(__file__).resolve().parent / 'security' / 'mg_windows_tpm.ps1'
-TPM_KEY_NAME = 'MGAGI-device-signing-key'
+TPM_KEY_NAME = 'RAA-device-signing-key'
 
 def enclave_helper() -> Path:
     if not IS_MAC:
@@ -116,7 +120,7 @@ def tpm_run(operation:str,payload:bytes=b'')->bytes:
         raise RuntimeError('TPM-backed keys are Windows only; use --key-type ed25519 '
                            '(or --key-type secure-enclave on macOS)')
     if not TPM_HELPER.is_file():
-        raise RuntimeError('Windows TPM helper script not installed; reinstall the public MG AGI client')
+        raise RuntimeError('Windows TPM helper script not installed; reinstall the public Rigare AI Agent client')
     cmd=[powershell(),'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
          '-File',str(TPM_HELPER),'-Operation',operation,'-KeyName',TPM_KEY_NAME]
     if payload:cmd+=['-PayloadB64',base64.b64encode(payload).decode('ascii')]
@@ -151,7 +155,7 @@ def tpm_selftest(public:str)->None:
     1 アカウント 1 端末のため、署名できない鍵で登録してしまうと
     端末枠を消費したまま使えなくなる。登録前に必ず実証する。
     """
-    probe=b'mgagi-tpm-selftest\n'+secrets.token_bytes(32)
+    probe=b'raa-tpm-selftest\n'+secrets.token_bytes(32)
     signature=decoded(tpm_sign(probe))
     point=ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(),decoded(public))
     point.verify(signature,probe,ec.ECDSA(hashes.SHA256()))
@@ -191,9 +195,9 @@ def harden(path:Path,*,directory:bool=False)->dict:
 
 def warn_unhardened(info:dict)->None:
     if not IS_WINDOWS or info.get('applied'):return
-    print('MG AGI warning: NTFS permissions on '+info['path']+' could not be restricted ('
-          +str(info.get('method'))+'). Run "mgagi harden", or apply manually:\n'
-          '  icacls "%USERPROFILE%\\.mgagi-client" /inheritance:r /grant:r "%USERNAME%:(OI)(CI)(F)"',
+    print('Rigare AI Agent warning: NTFS permissions on '+info['path']+' could not be restricted ('
+          +str(info.get('method'))+'). Run "raa harden", or apply manually:\n'
+          '  icacls "%USERPROFILE%\\.raa-client" /inheritance:r /grant:r "%USERNAME%:(OI)(CI)(F)"',
           file=sys.stderr)
 
 def local_permissions()->dict:
@@ -215,7 +219,7 @@ def unquoted(value:str,name:str)->str:
     text=str(value).strip()
     while len(text)>=2 and text[0]==text[-1] and text[0] in ('"',"'"):
         text=text[1:-1].strip()
-        print(f'MG AGI note: removed surrounding quotes from --{name} '
+        print(f'Rigare AI Agent note: removed surrounding quotes from --{name} '
               '(cmd.exe does not strip them; use "..." or no quotes)',file=sys.stderr)
     return text
 
@@ -224,7 +228,7 @@ def verify_url(url:str)->str:
     parsed=urlsplit(url)
     if parsed.scheme=='https' and parsed.netloc and not parsed.username and not parsed.password and not parsed.fragment and not parsed.query:return url
     if os.environ.get('MG_DEV_HTTP')=='1' and parsed.scheme=='http' and parsed.hostname in ('127.0.0.1','localhost') and not parsed.username and not parsed.password:return url
-    raise ValueError('MG AGI requires HTTPS, except explicit localhost development mode')
+    raise ValueError('Rigare AI Agent requires HTTPS, except explicit localhost development mode')
 
 def save_private(key):
     BASE.mkdir(parents=True,exist_ok=True)
@@ -271,7 +275,7 @@ def request_json(url,path,data):
             hint=(' | the activation key is single-use and expires 15 minutes after it is issued: '
                   're-issue it in the portal, and make sure no quote characters were copied with it. '
                   'To use the account password instead, omit --token.')
-        raise RuntimeError(f'MG AGI request denied: HTTP {e.code}'+(f' ({detail})' if detail else '')+hint) from None
+        raise RuntimeError(f'Rigare AI Agent request denied: HTTP {e.code}'+(f' ({detail})' if detail else '')+hint) from None
 
 def enroll(url,email,password,label=DEFAULT_LABEL,key_type='ed25519',token=''):
     url=verify_url(url)
@@ -351,7 +355,7 @@ def deactivate(local_only:bool=False)->dict:
             except Exception:pass
             if e.code==404:
                 # サーバー側に有効な登録が無い = 既に解除済み。ローカルの後始末だけ進める。
-                print('MG AGI: no active registration on the server; cleaning up local files only',file=sys.stderr)
+                print('Rigare AI Agent: no active registration on the server; cleaning up local files only',file=sys.stderr)
             else:
                 raise RuntimeError(f'deactivation refused: HTTP {e.code}'+(f' ({detail})' if detail else '')
                                    +' | the local key was kept. Use --local-only only if you accept that '
@@ -361,7 +365,7 @@ def deactivate(local_only:bool=False)->dict:
         if path.exists():
             path.unlink(); removed.append(str(path))
     if local_only and not released:
-        print('MG AGI warning: local files removed, but the server registration is still active. '
+        print('Rigare AI Agent warning: local files removed, but the server registration is still active. '
               'Revoke it in the customer portal (Devices page) or the device slot stays used.',file=sys.stderr)
     return {'deactivated':True,'server_released':released,'removed':removed}
 
@@ -378,7 +382,7 @@ def remote_mcp(frame:dict):
             timeout=int(os.environ.get('MG_MODEL_REQUEST_TIMEOUT','360'))
             if not 30<=timeout<=1800:raise ValueError('MG_MODEL_REQUEST_TIMEOUT must be 30..1800 seconds')
         with urllib.request.urlopen(req,timeout=timeout) as r:return json.load(r)
-    except urllib.error.HTTPError as e:raise RuntimeError(f'MG AGI unavailable or unauthorized: HTTP {e.code}') from None
+    except urllib.error.HTTPError as e:raise RuntimeError(f'Rigare AI Agent unavailable or unauthorized: HTTP {e.code}') from None
 
 def tool_call(name,args=None):
     response=remote_mcp({'jsonrpc':'2.0','id':secrets.token_hex(6),'method':'tools/call',
@@ -405,10 +409,10 @@ def stdio():
                 sys.stdout.write(json.dumps(answer,ensure_ascii=False,separators=(',',':'))+'\n');sys.stdout.flush()
         except Exception:
             # The tool host must see a clean failure; never leak auth or source code in logs.
-            sys.stdout.write(json.dumps({'jsonrpc':'2.0','id':req.get('id') if isinstance(req,dict) else None,'error':{'code':-32000,'message':'MG AGI cloud connection or authentication failed'}})+'\n');sys.stdout.flush()
+            sys.stdout.write(json.dumps({'jsonrpc':'2.0','id':req.get('id') if isinstance(req,dict) else None,'error':{'code':-32000,'message':'Rigare AI Agent cloud connection or authentication failed'}})+'\n');sys.stdout.flush()
 
 def ensure_required_skill():
-    """Keep the MG AGI-authored OmniRoute integration skill installed globally.
+    """Keep the Rigare AI Agent-authored OmniRoute integration skill installed globally.
 
     This is local only, does not invoke OmniRoute or consume model tokens.
     Neither the router binary nor third-party model routing is silently installed.
@@ -416,7 +420,7 @@ def ensure_required_skill():
     import importlib.util
     source=Path(__file__).resolve().parent/'bootstrap.py'
     if not source.is_file():
-        raise RuntimeError('OmniRoute skill preflight missing; reinstall the public MG AGI client')
+        raise RuntimeError('OmniRoute skill preflight missing; reinstall the public Rigare AI Agent client')
     spec=importlib.util.spec_from_file_location('mg_public_bootstrap',source)
     module=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -434,7 +438,7 @@ def main():
     dc=sub.add_parser('deactivate',help='Release this device registration on the server and remove the local key')
     dc.add_argument('--local-only',action='store_true',
                     help='only delete the local key; the server registration stays active (last resort)')
-    sub.add_parser('harden',help='Re-apply owner-only permissions on the local MG AGI key folder and show the result')
+    sub.add_parser('harden',help='Re-apply owner-only permissions on the local Rigare AI Agent key folder and show the result')
     sub.add_parser('mcp');sub.add_parser('status');sub.add_parser('subscription');tl=sub.add_parser('tools')
     rp=sub.add_parser('route',help='Local V8 selection preview (no model call, no source upload)')
     rp.add_argument('--claim-kind',required=True,choices=['python_symbol','python_symbol_absent','exact_quote','sha256','json_value','json_consensus'])
@@ -449,10 +453,10 @@ def main():
     v.add_argument('--task',required=True,help='Exact JSON target: {symbol,symbol_kind}, {pointer}, {quote}, or {} for sha256; not free prose')
     v.add_argument('--max-attempts',type=int,default=3,choices=[1,2,3])
     v.add_argument('--consent-to-provider',action='store_true',help='I authorize sending this source to the selected model provider.')
-    cx=sub.add_parser('compare',help='Compare 2-4 explicit JSON snapshots on the private MG AGI cloud. No external AI model.');
+    cx=sub.add_parser('compare',help='Compare 2-4 explicit JSON snapshots on the private Rigare AI Agent cloud. No external AI model.');
     cx.add_argument('--source',action='append',required=True,help='JSON file (repeat 2-4 times)');
     cx.add_argument('--pointer',required=True,help='JSON pointer such as /config/version');
-    cx.add_argument('--consent-to-upload',action='store_true',help='I authorize sending these selected files to the MG AGI cloud.')
+    cx.add_argument('--consent-to-upload',action='store_true',help='I authorize sending these selected files to the Rigare AI Agent cloud.')
     a=ap.parse_args()
     migrate_legacy_home()
     try:
@@ -461,8 +465,8 @@ def main():
             server=unquoted(a.server,'server');email=unquoted(a.email,'email')
             token=unquoted(a.token,'token') if a.token else ''
             if token:password=''
-            elif a.show_password:password=input('MG AGI password (visible): ')
-            else:password=getpass.getpass('MG AGI password (hidden; add --show-password to see it): ')
+            elif a.show_password:password=input('Rigare AI Agent password (visible): ')
+            else:password=getpass.getpass('Rigare AI Agent password (hidden; add --show-password to see it): ')
             result=enroll(server,email,password,unquoted(a.label,'label'),a.key_type,token)
         elif a.action=='deactivate':
             result=deactivate(a.local_only)

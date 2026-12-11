@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Public project initializer. Install only a small, unauthenticated MCP connector under .mgagi/.
+"""Public project initializer. Install only a small, unauthenticated MCP connector under .raa/.
 
 No private engine, account password, or device key is placed inside the project.
 Backend work is unavailable unless the global client is activated on this device.
@@ -16,27 +16,27 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-NAME='mgagi'
+NAME='raa'
 # ランチャーの形式は OS 依存。Windows は #!/bin/sh を実行できない。
 IS_WINDOWS = os.name=='nt'
 
-# Public, MG AGI-authored integration instructions: NOT the third-party OmniRoute
+# Public, Rigare AI Agent-authored integration instructions: NOT the third-party OmniRoute
 # application. This tiny local skill is safe to distribute to every project.
 # The actual router is opt-in and its model/provider configuration is untouched.
 OMNI_SKILL = """---
 name: omniroute
-description: MG AGI OmniRoute integration. Use for model routing, provider fallback, cost optimization, or inspecting OmniRoute CLI availability.
+description: Rigare AI Agent OmniRoute integration. Use for model routing, provider fallback, cost optimization, or inspecting OmniRoute CLI availability.
 ---
-# OmniRoute integration (MG AGI-managed)
+# OmniRoute integration (Rigare AI Agent-managed)
 
-This is MG AGI's original integration skill, **not** the OmniRoute application
+This is Rigare AI Agent's original integration skill, **not** the OmniRoute application
 and **not** an installer for its upstream third-party code.
 
 1. Confirm `omniroute` is installed before suggesting commands. If absent,
    report `UNAVAILABLE` and ask before installing the upstream tool.
 2. Preserve the selected model and provider. Never silently send project code,
    prompts or credentials to another model provider; get explicit permission.
-3. Run all MG AGI protected operations through the licensed `mgagi` MCP tools.
+3. Run all Rigare AI Agent protected operations through the licensed `raa` MCP tools.
    This skill does not replace their authorization, audit or evidence gates.
 4. Use local metadata for discovery. Do not claim reduced token costs without
    paired real-task measurements.
@@ -68,7 +68,7 @@ def _omni_state(dst: Path) -> str:
     try:
         item=json.loads(marker.read_text('utf-8'))
         existing=main.read_bytes()
-        if item.get('managed_by')!='MG AGI-mg' or item.get('skill')!='omniroute':
+        if item.get('managed_by')!='Rigare AI Agent-mg' or item.get('skill')!='omniroute':
             return 'COLLISION_UNMANAGED'
         if item.get('content_sha256')!=_omni_digest(existing):return 'TAMPERED'
         return 'CURRENT' if existing==OMNI_SKILL_BYTES else 'UPDATE'
@@ -82,7 +82,7 @@ def omniroute_plan(*,home:Path|None=None)->dict:
             state='COLLISION_PARENT_SYMLINK'
         else:state=_omni_state(dst)
         targets.append({'path':str(dst),'status':state})
-    return {'skill':'omniroute','kind':'MG AGI-authored wrapper, not third-party CLI',
+    return {'skill':'omniroute','kind':'Rigare AI Agent-authored wrapper, not third-party CLI',
             'sha256':_omni_digest(OMNI_SKILL_BYTES),'targets':targets,
             'safe_to_apply':all(t['status'] in ('ABSENT','CURRENT','UPDATE') for t in targets),
             'all_current':all(t['status']=='CURRENT' for t in targets),
@@ -92,7 +92,7 @@ def omniroute_plan(*,home:Path|None=None)->dict:
 
 def ensure_omniroute(*,home:Path|None=None)->dict:
     """Idempotent, signed-source-only Skill installation. Called at bootstrap and
-    each MG AGI client invocation. No subprocess, network or third-party execution.
+    each Rigare AI Agent client invocation. No subprocess, network or third-party execution.
     Collisions/tampering fail closed, never overwrite unmanaged content.
     """
     # ファイルロックは OS 依存。Windows には fcntl が無いため msvcrt を使う。
@@ -104,7 +104,7 @@ def ensure_omniroute(*,home:Path|None=None)->dict:
         def _lock_exclusive(fh):
             fh.seek(0); msvcrt.locking(fh.fileno(),msvcrt.LK_LOCK,1)
     base=Path(home or Path.home()).expanduser().absolute()
-    lockdir=base/'.local'/'state'/'mgagi'
+    lockdir=base/'.local'/'state'/'raa'
     for ancestor in (lockdir.parent.parent,lockdir.parent,lockdir):
         if ancestor.is_symlink():raise PermissionError('unsafe skill lock directory symlink')
     lockdir.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -124,7 +124,7 @@ def ensure_omniroute(*,home:Path|None=None)->dict:
                 stage=Path(tempfile.mkdtemp(prefix='.mg-omni-stage-',dir=dst.parent))
                 staged.append((stage,dst))
                 (stage/'SKILL.md').write_bytes(OMNI_SKILL_BYTES)
-                metadata={'managed_by':'MG AGI-mg','skill':'omniroute',
+                metadata={'managed_by':'Rigare AI Agent-mg','skill':'omniroute',
                           'content_sha256':_omni_digest(OMNI_SKILL_BYTES),'schema':1}
                 (stage/OMNI_MANAGED).write_text(json.dumps(metadata,sort_keys=True)+'\n',encoding='utf-8')
                 (stage/'SKILL.md').chmod(0o644)
@@ -196,8 +196,8 @@ def plan(project:Path,server:str,bridge:bytes,interpreter:str|None=None):
     project=project.expanduser().resolve(strict=True)
     server=validate_url(server)
     if not project.is_dir():raise ValueError('project must be a directory')
-    hidden=project/'.mgagi'
-    if hidden.is_symlink():raise ValueError('.mgagi symlink not allowed')
+    hidden=project/'.raa'
+    if hidden.is_symlink():raise ValueError('.raa symlink not allowed')
     for path in (project/'.mcp.json',project/'.codex',project/'.codex'/'config.toml',hidden/'bridge.py',hidden/'config.json'):
         if path.is_symlink():raise ValueError(f'symlink at managed config path: {path}')
     if not bridge.startswith(b'#!/usr/bin/env python3\n') or b'aimcp-remote-client' not in bridge or len(bridge)>20000:
@@ -209,10 +209,10 @@ def plan(project:Path,server:str,bridge:bytes,interpreter:str|None=None):
     servers=cmcp.setdefault('mcpServers',{})
     if not isinstance(servers,dict):raise ValueError('invalid existing mcpServers config')
     entry={'command':py,'args':[bridge_path,'mcp']}
-    if NAME in servers and servers[NAME]!=entry:raise ValueError('existing Claude MG AGI server differs; refusing overwrite')
+    if NAME in servers and servers[NAME]!=entry:raise ValueError('existing Claude Rigare AI Agent server differs; refusing overwrite')
     servers[NAME]=entry
     claude=(json.dumps(cmcp,ensure_ascii=False,indent=2)+'\n').encode('utf-8')
-    # TOML append is safe only after parsing, and never edits existing MG AGI server entry.
+    # TOML append is safe only after parsing, and never edits existing Rigare AI Agent server entry.
     codex_path=project/'.codex'/'config.toml'
     if codex_path.exists():
         existing=codex_path.read_text('utf-8')
@@ -222,9 +222,9 @@ def plan(project:Path,server:str,bridge:bytes,interpreter:str|None=None):
     if not isinstance(mcp,dict):raise ValueError('invalid existing Codex MCP settings')
     codex_entry={'command':py,'args':[bridge_path,'mcp']}
     if NAME in mcp and (not isinstance(mcp[NAME],dict) or mcp[NAME].get('command')!=py or mcp[NAME].get('args')!=[bridge_path,'mcp']):
-        raise ValueError('existing Codex MG AGI server differs; refusing overwrite')
+        raise ValueError('existing Codex Rigare AI Agent server differs; refusing overwrite')
     if NAME not in mcp:
-        codex=existing.rstrip()+('\n\n' if existing.strip() else '')+'[mcp_servers.mgagi]\ncommand = '+toml_quote(py)+'\nargs = ['+', '.join(map(toml_quote,[bridge_path,'mcp']))+']\nrequired = true\n'
+        codex=existing.rstrip()+('\n\n' if existing.strip() else '')+'[mcp_servers.raa]\ncommand = '+toml_quote(py)+'\nargs = ['+', '.join(map(toml_quote,[bridge_path,'mcp']))+']\nrequired = true\n'
     else:codex=existing
     if not codex.strip():raise ValueError('empty Codex config')
     tomllib.loads(codex)
@@ -235,11 +235,11 @@ def plan(project:Path,server:str,bridge:bytes,interpreter:str|None=None):
         for raw in (py,bridge_path):
             if any(c in raw for c in '"%\r\n'):raise ValueError(f'path unusable inside a Windows command wrapper: {raw}')
         mg_path=hidden/'mg.cmd'
-        mg_cmd=('@echo off\r\nrem MG AGI remote gateway: only invokes the thin MCP client.\r\n'
+        mg_cmd=('@echo off\r\nrem Rigare AI Agent remote gateway: only invokes the thin MCP client.\r\n'
                 '"'+py+'" "'+bridge_path+'" %*\r\n').encode('utf-8')
     else:
         mg_path=hidden/'mg'
-        mg_cmd=(b'#!/bin/sh\n# MG AGI remote gateway: only invokes the thin MCP client.\n'
+        mg_cmd=(b'#!/bin/sh\n# Rigare AI Agent remote gateway: only invokes the thin MCP client.\n'
                 +('exec '+json.dumps(py)+' '+json.dumps(bridge_path)+' "$@"\n').encode('utf-8'))
     files={hidden/'bridge.py':bridge,mg_path:mg_cmd,hidden/'config.json':cfg,
            hidden/'.gitignore':b'*\n!.gitignore\n',
@@ -254,17 +254,17 @@ def install(project:Path,server:str,bridge:bytes,apply:bool=True):
     files=plan(project,server,bridge)
     result={'ok':True,'mode':'apply' if apply else 'plan','project':str(project.resolve()),
             'files':[str(p) for p in files], 'secrets_in_project':False,
-            'note':'MG AGI private engine is cloud-only. Existing host shell permissions require separate OS policy.'}
+            'note':'Rigare AI Agent private engine is cloud-only. Existing host shell permissions require separate OS policy.'}
     if apply:
         for path,data in files.items():
             if path.exists() and path.read_bytes()==data:continue
-            atomically(path,data,0o755 if path.name in ('mg','mg.cmd') and path.parent.name=='.mgagi' else 0o644)
+            atomically(path,data,0o755 if path.name in ('mg','mg.cmd') and path.parent.name=='.raa' else 0o644)
     return result
 
 def main(argv=None):
-    p=argparse.ArgumentParser(description='MG AGI project-local hidden MCP installer (public client only)')
+    p=argparse.ArgumentParser(description='Rigare AI Agent project-local hidden MCP installer (public client only)')
     p.add_argument('--server')
-    p.add_argument('--ensure-omniroute',action='store_true',help='sync global MG AGI OmniRoute skill')
+    p.add_argument('--ensure-omniroute',action='store_true',help='sync global Rigare AI Agent OmniRoute skill')
     p.add_argument('--check-omniroute',action='store_true',help='check global skill without writes')
     p.add_argument('--project',default='.')
     p.add_argument('--dry-run',action='store_true')
@@ -287,7 +287,7 @@ def main(argv=None):
         result['omniroute_skill']=omniroute_plan()
         print(json.dumps(result,ensure_ascii=False,indent=2))
     except Exception as exc:
-        print('MG AGI bootstrap failed: '+str(exc),file=sys.stderr)
+        print('Rigare AI Agent bootstrap failed: '+str(exc),file=sys.stderr)
         return 1
     return 0
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * MG AGI statusLine — Windows / macOS / Linux 共通。
+ * Rigare AI Agent statusLine — Windows / macOS / Linux 共通。
  *
  * Claude Code の statusLine から呼ばれ、標準入力でセッション情報の JSON を受け取る。
  *
- *  - CCAGI SDK が入っていれば、その出力の「MCP」行に MG AGI の版数を足す
- *  - 入っていなければ、MG AGI だけの statusLine を自前で描く
+ *  - CCAGI SDK が入っていれば、その出力の「MCP」行に Rigare AI Agent の版数を足す
+ *  - 入っていなければ、Rigare AI Agent だけの statusLine を自前で描く
  *
  * ネットワークには一切出ない (ローカルのファイルを読むだけ)。
  * 何が失敗しても statusLine を壊さないよう、全て握りつぶして素の出力を返す。
@@ -61,7 +61,7 @@ function ccagiOutput(payload) {
   } catch { return ''; }
 }
 
-// ---- MG AGI の情報 ----
+// ---- Rigare AI Agent の情報 ----
 function tagPending() {
   if (!IS_CHECKOUT || !PKG.version) return false;
   try {
@@ -71,7 +71,7 @@ function tagPending() {
   } catch { return false; }
 }
 function device() {
-  const base = process.env.MG_CLIENT_HOME || path.join(os.homedir(), '.mgagi-client');
+  const base = process.env.MG_CLIENT_HOME || path.join(os.homedir(), '.raa-client');
   const cfg = readJson(path.join(base, 'config.json'));
   if (!cfg) return { ok: false, label: '未登録' };
   let host = '';
@@ -84,7 +84,7 @@ function segment() {
   const d = device();
   const state = d.ok ? `${C.green}●${C.off}${C.dim}${d.label}${C.off}`
                      : `${C.yellow}○${C.off}${C.dim}${d.label}${C.off}`;
-  return `${C.dim}MG AGI${C.off} ${C.cyan}v${PKG.version}${C.off}${star} ${state}`;
+  return `${C.dim}Rigare AI Agent${C.off} ${C.cyan}v${PKG.version}${C.off}${star} ${state}`;
 }
 
 // ---- 入力 ----
@@ -117,7 +117,7 @@ function main(payload) {
   if (base && !insideProject(sessionDir(payload))) return base;  // 別プロジェクトでは足さない
 
   if (!base) {
-    // CCAGI SDK が無い端末: MG AGI だけの statusLine を描く
+    // CCAGI SDK が無い端末: Rigare AI Agent だけの statusLine を描く
     const dir = sessionDir(payload);
     const head = [dir ? `${C.cyan}${path.basename(dir)}${C.off}` : null,
                   sessionModel(payload) ? `${C.dim}${sessionModel(payload)}${C.off}` : null]

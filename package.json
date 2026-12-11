@@ -1,11 +1,11 @@
 {
-  "name": "@mgf/mg-agi",
-  "version": "10.4.0",
-  "description": "MG AGI public signed MCP bridge (Windows / macOS / Linux)",
+  "name": "@mgf/rigare-ai-agent",
+  "version": "11.0.0",
+  "description": "Rigare AI Agent public signed MCP bridge (Windows / macOS / Linux)",
   "bin": {
-    "mgagi": "bin/mgagi.cjs",
-    "mgagi-upgrade": "bin/mgagi-upgrade.cjs",
-    "mgagi-statusline": "bin/statusline.cjs"
+    "raa": "bin/raa.cjs",
+    "raa-upgrade": "bin/raa-upgrade.cjs",
+    "raa-statusline": "bin/statusline.cjs"
   },
   "files": [
     "bin/",
