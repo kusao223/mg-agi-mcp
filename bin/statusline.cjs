@@ -44,7 +44,13 @@ const IS_CHECKOUT = fs.existsSync(path.join(PKG_ROOT, '.git'));
 const PROJECT_ROOT = IS_CHECKOUT ? path.dirname(PKG_ROOT) : null;
 
 // ---- CCAGI SDK (あれば土台として使う) ----
+// RAA_STATUSLINE_SOLO=1 で CCAGI SDK を土台にせず、Rigare AI Agent 単独で描く。
+// (顧客端末と同じ表示を手元で確認したいとき / CCAGI の情報を出したくないとき)
+function soloMode() {
+  return /^(1|true|yes|on)$/i.test(String(process.env.RAA_STATUSLINE_SOLO || '').trim());
+}
 function ccagiBinary() {
+  if (soloMode()) return null;          // 単独表示 → CCAGI を呼ばない
   const candidates = [
     process.env.CCAGI_SDK_BIN,
     path.join(os.homedir(), '.ccagi', 'bin', IS_WIN ? 'ccagi-sdk.exe' : 'ccagi-sdk'),

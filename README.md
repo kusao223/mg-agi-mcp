@@ -108,15 +108,37 @@ on Windows):
 ```
 
 ```
-work │ Opus 5
-🔧 Rigare AI Agent v10.3.0 ●mcp.your-host.example      registered, with the gateway host
-🔧 Rigare AI Agent v10.3.0 ○未登録                      not activated yet
+[high] ◊ Rigare AI Agent Opus 5
+  ●Enterprise │ my-project
+🔧 MCP ●my-server │ Rigare AI Agent v11.1.6 ●mcp.your-host.example(local)
+  CTX:79% │ $12.34 │ Rate:38%
+💻 CPU:10% RAM:6.7/8G DISK:120G
 ```
 
-When run inside a project that has a local install under `.raa-runtime/.raa-client`, it shows that registration (●host + `(local)`), not the global `~/.raa-client`. It reads only local files — no network call, so it does not poll the gateway. If CCAGI SDK
-is installed, its status line is used as the base and the Rigare AI Agent part is appended to the
-line that mentions MCP instead of replacing it. If the command cannot be resolved on
-Windows, use `cmd /c raa-statusline`.
+Line by line: thinking effort and model; plan and working folder; MCP servers (● running /
+○ not running) and this device; the session figures Claude Code reports (context used, spend,
+rate limit); and the machine itself.
+
+It reads only local files and the data Claude Code hands it — **no network call**, so it never
+polls the gateway. CPU is a delta between refreshes, so it appears from the second refresh on.
+The plan comes from a small local note written by `raa subscription`; without it the plan is
+omitted. CPU temperature is shown only where it can be read without elevated privileges
+(Linux `/sys/class/thermal`, or macOS with `osx-cpu-temp` installed) — no guessed value is shown.
+
+Inside a project that has a local install under `.raa-runtime/.raa-client`, it shows that
+registration (●host + `(local)`) rather than the global `~/.raa-client`.
+
+**With CCAGI SDK installed**, its status line is used as the base and the Rigare AI Agent part is
+appended to the line that mentions MCP, instead of replacing it. To see the standalone layout
+above on such a machine — the same one your customers get — set:
+
+```bash
+RAA_STATUSLINE_SOLO=1        # also accepts true / yes / on (any case)
+```
+
+With it set, CCAGI SDK is not invoked at all and only the Rigare AI Agent status line is drawn.
+
+If the command cannot be resolved on Windows, use `cmd /c raa-statusline`.
 
 ## Renamed from AIMCP (v10.2.0)
 
