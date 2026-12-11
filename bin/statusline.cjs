@@ -99,25 +99,59 @@ function segment(dir) {
   return `${C.dim}Rigare AI Agent${C.off} ${C.cyan}v${PKG.version}${C.off}${star} ${state}`;
 }
 
-// ---- CCAGI SDK が MCP サーバー名を 4 文字 + "…" に切り詰めるので元に戻す ----
-function mcpServerNames(dir) {
-  let d = dir || process.cwd();
+// ---- CCAGI の MCP 表示を実測で補正 ----
+// CCAGI SDK は .mcp.json の "command" だけで pgrep する。venv の python は
+// 実行時に実体パス (Framework Python) へ置き換わるため、動いていても未検出になる。
+// さらにサーバー名を 4 文字 + "…" に切り詰める。両方ここで直す。
+function mcpServersAt(start) {
+  let d = start;
   for (let i = 0; i < 12 && d; i++) {
     const j = readJson(path.join(d, '.mcp.json'));
-    if (j && j.mcpServers) return Object.keys(j.mcpServers);
+    if (j && j.mcpServers) {
+      return Object.entries(j.mcpServers).map(([name, v]) => ({
+        name, command: String((v || {}).command || ''),
+        args: Array.isArray((v || {}).args) ? (v || {}).args.map(String) : [],
+      }));
+    }
     const up = path.dirname(d); if (up === d) break; d = up;
   }
   return [];
 }
-function expandMcpNames(line, dir) {
-  const names = mcpServerNames(dir);
-  if (!names.length) return line;
-  // 「●」「○」直後の <先頭数文字>… を、前方一致するサーバー名へ戻す
-  return line.replace(/([\u25cf\u25cb](?:\u001b\[[0-9;]*m)*)([0-9A-Za-z_-]+)\u2026/g,
-    (m, mark, head) => {
-      const full = names.find(n => n.startsWith(head) && n.length > head.length);
-      return full ? mark + full : m;
-    });
+// CCAGI SDK は実行時 cwd の .mcp.json を読む。payload の dir と食い違うことが
+// あるので両方から集め、cwd 側を優先する (同名は cwd 側を採用)。
+function mcpServers(dir) {
+  const out = [];
+  for (const start of [process.cwd(), dir].filter(Boolean)) {
+    for (const s of mcpServersAt(start)) {
+      if (!out.some(x => x.name === s.name)) out.push(s);
+    }
+  }
+  return out;
+}
+function mcpAlive(srv) {
+  // args (スクリプトのフルパス等) は実行中のコマンドラインに必ず残る
+  const probes = [...srv.args, srv.command].filter(a => a && a.length > 8);
+  for (const probe of probes) {
+    try {
+      const r = spawnSync('pgrep', ['-f', probe], { encoding: 'utf8', timeout: 2000 });
+      if (r.status === 0 && String(r.stdout).trim()) return true;
+    } catch { /* 次の probe へ */ }
+  }
+  return false;
+}
+function fixMcpLine(line, dir) {
+  const servers = mcpServers(dir);
+  if (!servers.length) return line;
+  // <色>●<reset><色><名前(切り詰め済みのことがある)><reset>
+  const re = /\u001b\[[0-9;]*m([●○])\u001b\[0m\u001b\[[0-9;]*m([0-9A-Za-z_.-]+)(…?)\u001b\[0m/g;
+  return line.replace(re, (m, mark, head, cut) => {
+    const srv = servers.find(s => s.name === head)
+             || (cut ? servers.find(s => s.name.startsWith(head)) : null);
+    if (!srv) return m;
+    const up = mcpAlive(srv);
+    return (up ? C.green : C.yellow) + (up ? '●' : '○') + C.off
+         + C.dim + srv.name + C.off;
+  });
 }
 
 // ---- 入力 ----
@@ -159,7 +193,7 @@ function main(payload) {
   }
   const lines = base.split('\n');
   const i = lines.findIndex(l => l.includes('MCP'));
-  if (i >= 0) lines[i] = expandMcpNames(lines[i], sessionDir(payload)).replace(/\s+$/, '')
+  if (i >= 0) lines[i] = fixMcpLine(lines[i], sessionDir(payload)).replace(/\s+$/, '')
     + ` ${C.dim}·${C.off} ` + seg;
   else lines.push('  ' + seg);
   return lines.join('\n');
