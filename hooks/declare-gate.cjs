@@ -26,13 +26,29 @@ process.stdin.on('end', () => {
     if (Array.isArray(c)) return c.filter(b => b && b.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n');
     return '';
   };
+  // ハーネスが role=user として差し込む注記。本物の発話ではないので境界にしない。
+  // 例: Read で画像を読むと "[Image: original 3024x1964, ...]" が user 文字列で入る。
+  const HARNESS_NOTES = [
+    '[Image:', '[Request interrupted', '[Image #',
+    '<system-reminder>', '<command-name>', '<command-message>',
+    '<local-command-stdout>', '<local-command-stderr>',
+    'Stop hook feedback:', 'Caveat: The messages below',
+  ];
+  const isHarnessNote = (t) => {
+    const s = String(t || '').trimStart();
+    return HARNESS_NOTES.some(p => s.startsWith(p));
+  };
   const isUserTurn = (e) => {
     const msg = e.message || e;
     if ((msg.role || e.type) !== 'user') return false;
     const c = msg.content;
     // 実ユーザー発話のみを境界にする (tool_result だけの user エントリは除外)
-    if (typeof c === 'string') return c.trim().length > 0;
-    if (Array.isArray(c)) return c.some(b => b && b.type === 'text');
+    if (typeof c === 'string') return c.trim().length > 0 && !isHarnessNote(c);
+    if (Array.isArray(c)) {
+      if (!c.some(b => b && b.type === 'text')) return false;
+      const t = c.filter(b => b && b.type === 'text').map(b => b.text || '').join('\n');
+      return t.trim().length > 0 && !isHarnessNote(t);
+    }
     return false;
   };
 
