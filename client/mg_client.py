@@ -31,6 +31,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 BASE=Path(os.environ.get('MG_CLIENT_HOME',str(Path.home()/'.raa-client'))).expanduser()
 KEY=BASE/'device-private.pem'
 CONFIG=BASE/'config.json'
+SUBSCRIPTION=BASE/'subscription.json'  # statusline が読む契約情報の控え (表示専用)
 PATH='/v1/mcp/execute'
 DEACTIVATE_PATH='/v1/device/deactivate'
 MAX_WIRE=30000
@@ -545,12 +546,36 @@ def main():
                 sys.exit(4)
             raise RuntimeError('verified cloud execution unavailable; no answer released')
         elif a.action=='status':result=tool_call('mg_status')
-        elif a.action=='subscription':result=tool_call('mg_subscription_status')
+        elif a.action=='subscription':
+            result=tool_call('mg_subscription_status')
+            cache_subscription(result)
         elif a.action=='tools':result=remote_mcp({'jsonrpc':'2.0','id':1,'method':'tools/list'})
         else:result=tool_call(a.tool,json.loads(a.json))
         print(json.dumps(result,ensure_ascii=False,indent=2))
     except Exception as e:
         print(json.dumps({'ok':False,'error':str(e)},ensure_ascii=False),file=sys.stderr)
         sys.exit(1)
+
+def cache_subscription(result):
+    """契約情報のうち表示に使う分だけをローカルへ控える (statusline 用)。
+    ネットワークに出られない statusline が「Base / Enterprise」を出せるようにするため。
+    失敗しても本来の処理は止めない。"""
+    try:
+        body=result
+        if isinstance(body,dict) and isinstance(body.get('content'),list):
+            for part in body['content']:
+                if isinstance(part,dict) and part.get('type')=='text':
+                    body=json.loads(part.get('text') or '{}');break
+        if not isinstance(body,dict):return
+        keep={k:body[k] for k in ('plan','entitled','expires_at') if k in body}
+        if not keep:return
+        BASE.mkdir(parents=True,exist_ok=True)
+        tmp=SUBSCRIPTION.with_suffix('.tmp')
+        tmp.write_text(json.dumps(keep,ensure_ascii=False),encoding='utf-8')
+        os.replace(tmp,SUBSCRIPTION)
+        try:os.chmod(SUBSCRIPTION,0o600)
+        except Exception:pass
+    except Exception:
+        pass
 
 if __name__=='__main__':main()

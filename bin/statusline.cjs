@@ -17,7 +17,8 @@ const os = require('node:os');
 const path = require('node:path');
 
 const IS_WIN = process.platform === 'win32';
-const C = { dim: '\x1b[2m', cyan: '\x1b[36m', green: '\x1b[32m', yellow: '\x1b[33m', off: '\x1b[0m' };
+const C = { dim: '\x1b[2m', cyan: '\x1b[36m', green: '\x1b[32m', yellow: '\x1b[33m',
+            red: '\x1b[31m', magenta: '\x1b[35m', blue: '\x1b[34m', off: '\x1b[0m' };
 
 // ---- 小道具 ----
 function readJson(file) {
@@ -79,9 +80,14 @@ function projectLocalHome(dir) {
   }
   return null;
 }
+// 端末情報の置き場所: 明示指定 > プロジェクトローカル > グローバル
+function clientHome(dir) {
+  const local = dir ? projectLocalHome(dir) : null;
+  return process.env.MG_CLIENT_HOME || local || path.join(os.homedir(), '.raa-client');
+}
 function device(dir) {
   const local = dir ? projectLocalHome(dir) : null;
-  const base = process.env.MG_CLIENT_HOME || local || path.join(os.homedir(), '.raa-client');
+  const base = clientHome(dir);
   const scope = !process.env.MG_CLIENT_HOME && local ? 'local' : 'global';
   const cfg = readJson(path.join(base, 'config.json'));
   if (!cfg) return { ok: false, label: '未登録', scope };
@@ -154,6 +160,112 @@ function fixMcpLine(line, dir) {
   });
 }
 
+// ---- メトリクス (CCAGI SDK が無い端末でも同等の情報を出すため) ----
+// 全て Node 標準 + OS 標準コマンドのみ。ネットワークには出ない。
+function num(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
+// 値が大きいほど危険な指標の色 (使用率など)
+function heat(pct, warn = 60, bad = 85) {
+  if (pct === null) return C.dim;
+  return pct >= bad ? C.red : pct >= warn ? C.yellow : C.green;
+}
+function payloadMetrics(payload) {
+  let d = {};
+  try { d = JSON.parse(payload) || {}; } catch { return []; }
+  const out = [];
+  const ctx = (d.context_window || {});
+  const used = num(ctx.used_percentage);
+  if (used !== null) out.push(`${heat(used, 70, 90)}CTX:${used}%${C.off}`);
+  const cost = num((d.cost || {}).total_cost_usd);
+  if (cost !== null) out.push(`${C.dim}$${cost.toFixed(2)}${C.off}`);
+  const rl = ((d.rate_limits || {}).five_hour || {});
+  const rate = num(rl.used_percentage);
+  if (rate !== null) out.push(`${heat(rate, 60, 85)}Rate:${rate}%${C.off}`);
+  return out;
+}
+// CPU 使用率: os.cpus() の積算 times を前回値と差分する (10 秒ごとに呼ばれる前提)
+function cpuPercent() {
+  try {
+    const cpus = os.cpus();
+    let idle = 0, total = 0;
+    for (const c of cpus) {
+      for (const k of Object.keys(c.times)) total += c.times[k];
+      idle += c.times.idle;
+    }
+    const file = path.join(os.tmpdir(), 'raa-statusline-cpu.json');
+    const prev = readJson(file);
+    let pct = null;
+    if (prev && typeof prev.total === 'number' && total > prev.total) {
+      const dt = total - prev.total, di = idle - prev.idle;
+      pct = Math.max(0, Math.min(100, Math.round((1 - di / dt) * 100)));
+    }
+    try { fs.writeFileSync(file, JSON.stringify({ idle, total })); } catch { /* 省略 */ }
+    return pct;
+  } catch { return null; }
+}
+// 使用中メモリ: 「空き」の定義が OS ごとに違うので、取れる範囲で実際に近い値を出す
+function memory() {
+  const totalB = os.totalmem();
+  const GiB = 1024 ** 3;
+  let availB = os.freemem();
+  try {
+    if (process.platform === 'darwin') {
+      const r = spawnSync('vm_stat', [], { encoding: 'utf8', timeout: 1500 });
+      if (r.status === 0) {
+        const page = Number((r.stdout.match(/page size of (\d+)/) || [])[1]) || 4096;
+        const get = (label) => Number((r.stdout.match(new RegExp(label + ':\\s+(\\d+)')) || [])[1]) || 0;
+        availB = (get('Pages free') + get('Pages inactive') + get('Pages speculative')
+                  + get('Pages purgeable')) * page;
+      }
+    } else if (process.platform === 'linux') {
+      const mi = fs.readFileSync('/proc/meminfo', 'utf8');
+      const kb = Number((mi.match(/MemAvailable:\s+(\d+)/) || [])[1]);
+      if (kb) availB = kb * 1024;
+    }
+  } catch { /* os.freemem() のまま */ }
+  const usedB = Math.max(0, totalB - availB);
+  return { used: usedB / GiB, total: totalB / GiB, pct: Math.round((usedB / totalB) * 100) };
+}
+function diskFreeGiB(dir) {
+  try { const s = fs.statfsSync(dir || os.homedir()); return (s.bavail * s.bsize) / 1024 ** 3; }
+  catch { return null; }
+}
+// CPU 温度: 権限なしで取れる環境だけ。取れなければ出さない。
+function tempC() {
+  try {
+    if (process.platform === 'linux') {
+      for (const z of fs.readdirSync('/sys/class/thermal')) {
+        if (!z.startsWith('thermal_zone')) continue;
+        const v = Number(fs.readFileSync(`/sys/class/thermal/${z}/temp`, 'utf8').trim());
+        if (v > 1000) return Math.round(v / 1000);
+      }
+    } else if (process.platform === 'darwin') {
+      const r = spawnSync('osx-cpu-temp', [], { encoding: 'utf8', timeout: 1500 });
+      if (r.status === 0) { const v = parseFloat(r.stdout); if (isFinite(v) && v > 0) return Math.round(v); }
+    }
+  } catch { /* 取れない */ }
+  return null;
+}
+function systemLine(dir) {
+  const parts = [];
+  const cpu = cpuPercent();
+  if (cpu !== null) parts.push(`${heat(cpu, 60, 85)}CPU:${cpu}%${C.off}`);
+  const m = memory();
+  parts.push(`${heat(m.pct, 70, 90)}RAM:${m.used.toFixed(1)}/${Math.round(m.total)}G${C.off}`);
+  const d = diskFreeGiB(dir);
+  if (d !== null) parts.push(`${d < 10 ? C.red : C.dim}DISK:${Math.round(d)}G${C.off}`);
+  const t = tempC();
+  if (t !== null) parts.push(`${heat(t, 75, 90)}${t}\u00b0C${C.off}`);
+  return parts.length ? '\u{1f4bb} ' + parts.join(' ') : null;
+}
+// 契約プラン: ネットワークに出ず、クライアントが残したローカルの控えだけを読む
+function planLabel(dir) {
+  const base = clientHome(dir);
+  const cfg = readJson(path.join(base, 'config.json')) || {};
+  const cache = readJson(path.join(base, 'subscription.json')) || {};
+  const plan = cache.plan || cfg.plan;
+  return typeof plan === 'string' && /^[A-Za-z0-9 _-]{1,20}$/.test(plan) ? plan : null;
+}
+
 // ---- 入力 ----
 function sessionDir(payload) {
   try {
@@ -167,6 +279,18 @@ function sessionModel(payload) {
     const d = JSON.parse(payload);
     return ((d || {}).model || {}).display_name || null;
   } catch { return null; }
+}
+function sessionEffort(payload) {
+  try { const d = JSON.parse(payload); return ((d || {}).effort || {}).level || null; } catch { return null; }
+}
+// CCAGI が無いときは MCP サーバー一覧を自前で描く (稼働=緑● / 停止=黄○)
+function mcpSummary(dir) {
+  const servers = mcpServers(dir);
+  if (!servers.length) return `${C.dim}MCP (なし)${C.off}`;
+  return `${C.dim}MCP${C.off} ` + servers.map(srv => {
+    const up = mcpAlive(srv);
+    return `${up ? C.green : C.yellow}${up ? '\u25cf' : '\u25cb'}${C.off}${C.dim}${srv.name}${C.off}`;
+  }).join(' ');
 }
 function insideProject(dir) {
   if (!PROJECT_ROOT) return true;           // 配布版 (チェックアウトでない) は常に表示
@@ -184,12 +308,39 @@ function main(payload) {
   if (base && !insideProject(sessionDir(payload))) return base;  // 別プロジェクトでは足さない
 
   if (!base) {
-    // CCAGI SDK が無い端末: Rigare AI Agent だけの statusLine を描く
+    // CCAGI SDK が無い端末: Rigare AI Agent だけで同等の statusLine を描く
     const dir = sessionDir(payload);
-    const head = [dir ? `${C.cyan}${path.basename(dir)}${C.off}` : null,
-                  sessionModel(payload) ? `${C.dim}${sessionModel(payload)}${C.off}` : null]
-      .filter(Boolean).join(` ${C.dim}│${C.off} `);
-    return (head ? head + '\n' : '') + '🔧 ' + seg;
+    const sep = ` ${C.dim}│${C.off} `;
+    const lines = [];
+
+    // 1 行目: 思考設定 / 製品名 / モデル
+    const eff = sessionEffort(payload);
+    lines.push([
+      eff ? `${C.dim}[${eff}]${C.off}` : null,
+      `${C.magenta}\u25ca${C.off} ${C.dim}Rigare AI Agent${C.off}`,
+      sessionModel(payload) ? `${C.blue}${sessionModel(payload)}${C.off}` : null,
+    ].filter(Boolean).join(' '));
+
+    // 2 行目: 契約プラン / 作業フォルダ
+    const plan = planLabel(dir);
+    const second = [
+      plan ? `${C.green}\u25cf${C.off}${C.green}${plan}${C.off}` : null,
+      dir ? `${C.cyan}${path.basename(dir)}${C.off}` : null,
+    ].filter(Boolean);
+    if (second.length) lines.push('  ' + second.join(sep));
+
+    // 3 行目: MCP サーバー / 端末
+    lines.push('\u{1f527} ' + mcpSummary(dir) + sep + seg);
+
+    // 4 行目: セッションの指標 (文脈残量 / 費用 / レート)
+    const pm = payloadMetrics(payload);
+    if (pm.length) lines.push('  ' + pm.join(sep));
+
+    // 5 行目: 計算機の状態
+    const sys = systemLine(dir);
+    if (sys) lines.push(sys);
+
+    return lines.join('\n');
   }
   const lines = base.split('\n');
   const i = lines.findIndex(l => l.includes('MCP'));
